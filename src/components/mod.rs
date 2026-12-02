@@ -23,7 +23,7 @@ pub use drag_scroll::DragScroll;
 pub use file_list::file_list;
 pub use markdown::{
     document_style, hosted_markdown_view, markdown_style, markdown_view, open_link, output_view,
-    take_claimed_click,
+    resolve_image, take_claimed_click,
 };
 pub use outline::Outline;
 pub use property::property_row;

@@ -82,3 +82,5 @@ Task notes and notes render the same Markdown, plus:
 | `![](file.png)`, `~/…`, `/abs/…`, `file://…` | Local image; relative paths resolve against the note's folder (`notes/` or `tasks/<id>/`) |
 
 Click a diagram, or an image on its own line, to open it full-window; click or Esc closes.
+
+**Pasting images**: ⌘V with an image on the clipboard (screenshot, copied picture) saves it into the note's files folder and embeds it. Images in one paragraph (`![a](<x.png>) ![b](<y.png>)`, which is what several uploaded or dropped images become) sit side by side, up to three per line. To put images side by side, drag one over another: a line shows the left or right side of the image it will land beside. Dragging an image out of a row to between blocks gives it its own line. The ⋮⋮ menu does the same: *Images side by side* (joins it with the image line above; with several image lines selected, joins them all) and *One image per line*. Drag an image's right edge to resize it; the width is kept in the name, `![name|300](<x.png>)`.

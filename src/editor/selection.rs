@@ -159,6 +159,10 @@ impl BlockEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.resize.is_some() {
+            self.drag_resize(event, cx);
+            return;
+        }
         if event.pressed_button != Some(MouseButton::Left) || cx.has_active_drag() {
             return;
         }

@@ -38,6 +38,9 @@ impl BlockEditor {
         let at = self
             .selection
             .map_or(self.doc.blocks.len(), |s| s.range().end);
+        if self.paste_images(super::files::Place::At(at), cx) {
+            return;
+        }
         let blocks = self.clipboard_blocks(cx);
         if blocks.is_empty() {
             return;
@@ -53,6 +56,12 @@ impl BlockEditor {
     pub(super) fn paste_into_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
         if self.slash.is_some() || !self.doc.blocks[ix].kind.is_text() {
+            return;
+        }
+        let id = self.doc.blocks[ix].id;
+        if self.paste_images(super::files::Place::Into(id), cx) {
+            cx.stop_propagation();
+            self.deactivate(cx);
             return;
         }
         let text = cx

@@ -46,7 +46,7 @@ pub(super) fn file_items() -> [(FileAction, &'static str, &'static str, IconName
 
 /// Where new link blocks go.
 #[derive(Clone, Copy)]
-enum Place {
+pub(super) enum Place {
     /// Fill this (empty) block, the rest after it.
     Into(u64),
     /// Insert before index.
@@ -60,7 +60,7 @@ impl BlockEditor {
         self.files = sub;
     }
 
-    fn files_dir(&self) -> Option<PathBuf> {
+    pub(super) fn files_dir(&self) -> Option<PathBuf> {
         self.files.as_ref().map(|sub| self.dir.join(sub))
     }
 
@@ -179,12 +179,17 @@ impl BlockEditor {
         self.insert_links(place, links, cx);
     }
 
-    fn insert_links(&mut self, place: Place, links: Vec<String>, cx: &mut Context<Self>) {
+    pub(super) fn insert_links(
+        &mut self,
+        place: Place,
+        links: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         if links.is_empty() {
             return;
         }
         self.checkpoint();
-        let mut links = links.into_iter();
+        let mut links = super::images::group(links).into_iter();
         let at = match place {
             Place::Into(id) => match self.index_of(id) {
                 Some(ix) if self.doc.blocks[ix].text.trim().is_empty() => {

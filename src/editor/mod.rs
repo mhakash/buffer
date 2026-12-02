@@ -19,6 +19,7 @@
 //! | `clipboard` | copy / cut / paste |
 //! | `drag` | drag handle, drop indicator |
 //! | `files` | file links: `/` upload, link, new text file; files dropped from Finder |
+//! | `images` | pasted / dropped images: saved next to the note, laid out in rows, resized by dragging, opened full-window |
 //! | `block_menu` | the handle's menu |
 //! | `render` | how blocks look |
 //! | `outline` | headings and where they are, for a page's outline |
@@ -29,6 +30,7 @@ mod drag;
 mod editing;
 mod files;
 mod history;
+mod images;
 mod keymap;
 mod keys;
 pub mod model;
@@ -114,6 +116,15 @@ pub struct BlockEditor {
     compact: bool,
     /// Subfolder of `dir` that added files are copied into (`files::set_files`).
     files: Option<String>,
+    /// Image being resized by its edge handle.
+    resize: Option<images::Resize>,
+    /// Where each image was drawn last frame, by `images::key`.
+    image_bounds: Rc<RefCell<std::collections::HashMap<u64, Bounds<Pixels>>>>,
+    /// An image being dragged (block id, index in its row).
+    dragging_image: Option<(u64, usize)>,
+    /// While dragging images: the image row and position (0 = before its first image) they'd
+    /// land at.
+    side_drop: Option<(u64, usize)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -165,6 +176,10 @@ impl BlockEditor {
             dir: PathBuf::new(),
             compact: false,
             files: None,
+            resize: None,
+            image_bounds: Rc::default(),
+            dragging_image: None,
+            side_drop: None,
             _subscriptions: subscriptions,
         }
     }
@@ -445,7 +460,9 @@ impl Render for BlockEditor {
         // A drag that ended outside the editor leaves no indicator behind.
         if !cx.has_active_drag() {
             self.dragging = None;
+            self.dragging_image = None;
             self.drop_at = None;
+            self.side_drop = None;
         }
         let theme = cx.theme().clone();
         let numbers = self.doc.numbers();
@@ -473,7 +490,10 @@ impl Render for BlockEditor {
             });
         self.bind_keys(root, cx)
             .capture_any_mouse_down(cx.listener(Self::on_press))
-            .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, _, _| this.press = None))
+            .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                this.press = None;
+                this.finish_resize(cx);
+            }))
             .on_mouse_move(cx.listener(Self::on_pointer_move))
             .on_drag_move(cx.listener(Self::on_drag_move))
             .on_drop(cx.listener(Self::on_drop_blocks))

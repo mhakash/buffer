@@ -106,7 +106,7 @@ pub fn output_view(
 
 /// Remote URLs load through the app's HTTP client (`net.rs`); `data:` URLs decode inline;
 /// `file://`, absolute, `~/` and relative paths load from disk.
-fn resolve_image(uri: &SharedUri, dir: &Path) -> ImageSource {
+pub fn resolve_image(uri: &SharedUri, dir: &Path) -> ImageSource {
     let url = uri.as_ref();
     if url.starts_with("http://") || url.starts_with("https://") {
         return uri.clone().into();

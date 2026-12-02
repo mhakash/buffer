@@ -15,15 +15,32 @@ use super::{
 /// What's being dragged: blocks of one editor.
 #[derive(Clone)]
 pub(super) struct DraggedBlocks {
-    editor: EntityId,
-    ids: Vec<u64>,
-    label: SharedString,
+    pub(super) editor: EntityId,
+    pub(super) ids: Vec<u64>,
+    pub(super) label: SharedString,
+    /// Dragging one image (this index) out of the image row `ids[0]`, not whole blocks.
+    pub(super) part: Option<usize>,
 }
 
 /// The chip that follows the pointer.
-struct DragPreview {
+pub(super) struct DragPreview {
     label: SharedString,
     count: usize,
+}
+
+/// The chip for a drag of `drag`.
+pub(super) fn drag_preview(
+    drag: &DraggedBlocks,
+    cx: &mut gpui_kit::App,
+) -> gpui_kit::Entity<DragPreview> {
+    cx.new(|_| DragPreview {
+        label: drag.label.clone(),
+        count: if drag.part.is_some() {
+            1
+        } else {
+            drag.ids.len()
+        },
+    })
 }
 
 impl Render for DragPreview {
@@ -92,6 +109,7 @@ impl BlockEditor {
             editor: cx.entity_id(),
             ids,
             label: preview_label(block),
+            part: None,
         };
         h_flex()
             .id(("blk-grip", id))
@@ -108,10 +126,7 @@ impl BlockEditor {
                     .text_color(theme.muted_foreground),
             )
             .on_drag(drag, |drag: &DraggedBlocks, _, _, cx| {
-                cx.new(|_| DragPreview {
-                    label: drag.label.clone(),
-                    count: drag.ids.len(),
-                })
+                drag_preview(drag, cx)
             })
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 // Not also a click on the block underneath (which would start editing it).
@@ -143,14 +158,21 @@ impl BlockEditor {
         if drag.editor != cx.entity_id() {
             return;
         }
-        if self.dragging.is_none() {
-            self.dragging = Some(drag.ids.clone());
+        if self.dragging.is_none() && self.dragging_image.is_none() {
+            match drag.part {
+                Some(part) => self.dragging_image = Some((drag.ids[0], part)),
+                None => self.dragging = Some(drag.ids.clone()),
+            }
             self.deactivate(cx);
         }
         let pos = event.event.position;
-        let at = event.bounds.contains(&pos).then(|| self.drop_index(pos.y));
-        if at != self.drop_at {
+        let inside = event.bounds.contains(&pos);
+        // Over an image: land beside it.
+        let side = inside.then(|| self.side_target(drag, pos)).flatten();
+        let at = (inside && side.is_none()).then(|| self.drop_index(pos.y));
+        if at != self.drop_at || side != self.side_drop {
             self.drop_at = at;
+            self.side_drop = side;
             cx.notify();
         }
     }
@@ -162,9 +184,21 @@ impl BlockEditor {
         cx: &mut Context<Self>,
     ) {
         let at = self.drop_at.take();
+        let side = self.side_drop.take();
         self.dragging = None;
+        self.dragging_image = None;
         cx.notify();
         if drag.editor != cx.entity_id() {
+            return;
+        }
+        if let Some((target, pos)) = side {
+            self.drop_beside(drag, target, pos, window, cx);
+            return;
+        }
+        if drag.part.is_some() {
+            if let Some(at) = at {
+                self.drop_image_row(drag, at, window, cx);
+            }
             return;
         }
         if let (Some(at), Some(range)) = (at, self.range_of_ids(&drag.ids)) {

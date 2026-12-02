@@ -47,11 +47,12 @@ impl BlockEditor {
             && matches!(&self.doc.blocks[range.start].kind, Kind::Code(lang) if fence_type(lang).is_some());
         // A right-click on a table cell adds row and column edits.
         let cell = cell.filter(|_| range.len() == 1);
+        let images = self.image_menu(&range);
         self.select(Selection::span(range.clone()), window, cx);
         let ids: Vec<u64> = self.doc.blocks[range].iter().map(|b| b.id).collect();
         let this = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            build(menu, this, ids, custom, cell, window, cx)
+            build(menu, this, ids, custom, cell, images, window, cx)
         });
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
             this.block_menu = None;
@@ -91,6 +92,7 @@ fn build(
     ids: Vec<u64>,
     custom: bool,
     cell: Option<(usize, usize)>,
+    (join, split): (bool, bool),
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -155,6 +157,26 @@ fn build(
             menu.separator()
         }
         None => menu,
+    };
+    let menu = if join || split {
+        let mut menu = menu;
+        if join {
+            menu = menu.item(item(
+                "Images side by side",
+                IconName::BetweenHorizontalStart,
+                BlockEditor::join_images,
+            ));
+        }
+        if split {
+            menu = menu.item(item(
+                "One image per line",
+                IconName::BetweenVerticalStart,
+                BlockEditor::split_images,
+            ));
+        }
+        menu.separator()
+    } else {
+        menu
     };
     let (turn_this, turn_ids) = (this.clone(), ids.clone());
     menu.submenu("Turn into", window, cx, move |mut menu, _, _| {

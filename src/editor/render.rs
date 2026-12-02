@@ -216,6 +216,11 @@ impl BlockEditor {
                 })
                 .into_any_element();
         }
+        if *kind == Kind::Paragraph
+            && let Some(refs) = super::images::parse(&block.text)
+        {
+            return self.render_images(ix, &refs, cx);
+        }
         // Opens on press, so the drag that may follow selects text in place. Taken before the
         // rendered text sees it: that would start its own selection and take focus.
         let on_press = cx.listener(move |this, event: &MouseDownEvent, window, cx| {

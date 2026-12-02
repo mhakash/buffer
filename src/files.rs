@@ -201,6 +201,14 @@ pub fn copy_into(from: &Path, dir: &Path) -> anyhow::Result<String> {
     Ok(name)
 }
 
+/// Writes `bytes` into `dir` as `name` (or a free variant); returns the name.
+pub fn save_bytes(dir: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<String> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let name = free_name(dir, name);
+    std::fs::write(dir.join(&name), bytes).with_context(|| format!("writing {name}"))?;
+    Ok(name)
+}
+
 /// Makes an empty file `name` (or a free variant) in `dir`; returns its name.
 pub fn create_empty(dir: &Path, name: &str) -> anyhow::Result<String> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
