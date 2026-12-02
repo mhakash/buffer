@@ -18,7 +18,7 @@ Done = `cargo fmt` + `cargo build` with **zero warnings** + `cargo test` green. 
 
 ## Delivering a feature
 
-1. Bump `version` in `Cargo.toml` (minor for features, patch for fixes) — shown in status bar + Info.plist; the user checks it to confirm an update.
+1. Bump `version` in `Cargo.toml` (minor for features, patch for fixes) — shown under the Settings title + Info.plist; the user checks it to confirm an update.
 2. Update the docs if user-visible behaviour, shortcuts, data format or build steps changed: where each goes → [docs/README.md](docs/README.md) "Where a change goes". README stays a short overview (features list only).
 3. `make install` only when the user wants the installed app updated (it quits and relaunches their running app).
 4. Commit only after the user confirms; on `main`, conventional style (`feat:`, `fix:`, `chore:`, `docs:`). Repo is local-only (no remote).
@@ -56,6 +56,7 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | `canvas` used to measure an element can report a shifted origin | prefer the element's own geometry (e.g. `InputState::text_bounds()`); a drag/drop target must contain the pointer (`on_drag_move` bounds, `on_drop` hitbox), so widen the root rather than letting children overflow it |
 | Caret at a click on text that becomes an input | after it lays out (`text_bounds()` changed; retry `on_next_frame`), `window.dispatch_event` a MouseDown/Up clamped into it (`editor::replay_click`) |
 | Hover-only row actions | parent `.group(name)`, child `.opacity(0.).group_hover(name, \|s\| s.opacity(1.))`; group name unique per row |
+| `group_hover`/`hover` changing `display` (`.hidden()` → `.flex()`) panics "must call prepaint before paint" | only change opacity/colors on hover; to take no width, overlay the actions (`absolute`, see `pages/note_tree.rs`) |
 | Element IDs | tuple form `("prefix", u64)`; keep prefixes unique per view |
 | Mermaid look | `merman` (Mermaid.js port, as in Zed); config from the app theme in `diagram_config`, one brand color per node in `accent_nodes`, root size + rounded boxes in `polish_svg`; labels measured with GPUI's text system in `DIAGRAM_FONT` (usvg can't see the system font). usvg rejects a duplicate attribute and then draws nothing: check a blank diagram with resvg 0.49 (what gpui-pre 0.3.15 links) |
 | Box with `w_full` + `max_w` + `aspect_ratio` is far too tall | Taffy takes height from the unclamped width; also set `max_h` (see Mermaid in `components/markdown.rs`) |

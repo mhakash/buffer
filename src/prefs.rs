@@ -13,15 +13,15 @@ const FILE: &str = "settings.json";
 pub struct Prefs {
     #[serde(default)]
     pub appearance: Appearance,
-    /// Shown in the greeting; empty = no name.
-    #[serde(default)]
-    pub name: String,
     /// Drifting background glow + idle animations. Off saves CPU.
     #[serde(default = "yes")]
     pub ambient: bool,
     /// Task detail side-panel width (px), set by dragging its left edge.
     #[serde(default = "detail_width")]
     pub detail_width: f32,
+    /// Sidebar hidden (⌘\); the page takes the whole window.
+    #[serde(default)]
+    pub sidebar_hidden: bool,
 }
 
 fn detail_width() -> f32 {
@@ -36,9 +36,9 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             appearance: Appearance::default(),
-            name: String::new(),
             ambient: true,
             detail_width: detail_width(),
+            sidebar_hidden: false,
         }
     }
 }
@@ -81,6 +81,6 @@ mod tests {
         let prefs: Prefs = serde_json::from_str(r#"{"appearance":"light"}"#).unwrap();
         assert_eq!(prefs.appearance, Appearance::Light);
         assert!(prefs.ambient);
-        assert!(prefs.name.is_empty());
+        assert!(!prefs.sidebar_hidden);
     }
 }

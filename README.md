@@ -23,14 +23,15 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 **Tasks**
 - Quick add with inline tokens: `#category`, `!high`, pasted links become labelled notes
 - To do, Follow up and Done tabs; drag to reorder; due dates and priorities
-- Daily dashboard: progress ring, streak and a 7-day chart
+- One-line header with today's progress and urgent count
 - Task details in a resizable side panel or as a full page, with rich notes
 
 **Notes**
 - Notion-style block editor over plain Markdown: edit in place, drag blocks, slash menu, tables
 - Mermaid diagrams, images, YAML properties and a heading outline
 - Files live in the content: upload, link or create text files, or drop them from Finder
-- Search across content and properties; tags shared with tasks
+- Notes and sub-pages as a tree in the sidebar: drag to reorder or nest, breadcrumb above each note
+- Search across content and properties (⌘P); tags shared with tasks
 
 **Custom blocks**
 - A ```` ```block name ```` fence runs your script (any language) and renders the Markdown it prints or returns

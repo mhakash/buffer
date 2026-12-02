@@ -12,34 +12,29 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    Anchor, Animation, AnimationExt, AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter,
-    Focusable, FontWeight, Hsla, Render, SharedString, SpringAnimation, Subscription, Window, div,
-    ease_in_out, prelude::*, px, rgb,
+    Anchor, Animation, AnimationExt, AnyElement, Context, DragMoveEvent, Entity, EventEmitter,
+    Focusable, FontWeight, Hsla, Render, SharedString, Subscription, Window, div, ease_in_out,
+    prelude::*, px, rgb,
 };
 
 use super::OpenTask;
 use crate::{
     components::{category_tag, chip, confirm::confirm_delete, fx, icon_button},
-    prefs, quotes,
     tasks::{
-        Category, Id, Priority, Status, Task, TaskStore, classify, completions_by_day, last_days,
-        parse_quick_add, streak,
+        Category, Id, Priority, Status, Task, TaskStore, classify, completions_by_day,
+        parse_quick_add,
     },
 };
 
 const COMPLETE_MS: u64 = 520;
 const TOAST_SECS: u64 = 4;
 const UNDO_SECS: u64 = 8;
-const CHART_DAYS: usize = 7;
-const CHART_H: f32 = 64.;
 
-/// Numbers shown in the hero, computed once per render.
+/// Numbers shown in the header, computed once per render.
 struct Stats {
     open: usize,
     done_today: usize,
     urgent: usize,
-    streak: usize,
-    week: Vec<usize>,
 }
 
 pub struct TasksPage {
@@ -456,214 +451,48 @@ impl TasksPage {
                 .iter()
                 .filter(|t| t.priority == Priority::Urgent)
                 .count(),
-            streak: streak(&by_day, today),
-            week: last_days(&by_day, today, CHART_DAYS),
         }
     }
 
-    fn render_hero(&self, stats: &Stats, theme: &Theme, cx: &App) -> impl IntoElement {
-        let name = prefs::get(cx).name.trim().to_string();
-        let greeting = if name.is_empty() {
-            format!("{}.", quotes::greeting())
-        } else {
-            format!("{}, {name}.", quotes::greeting())
-        };
-        let subtitle = match (stats.open, stats.urgent) {
-            (0, _) => "Inbox zero. Beautiful.".to_string(),
-            (_, 0) => format!(
-                "{} open · {} done today. Pick one and go.",
-                stats.open, stats.done_today
-            ),
-            (_, 1) => "1 urgent task waiting — knock it out first.".to_string(),
-            (_, n) => format!("{n} urgent tasks waiting — start at the top."),
-        };
+    /// One line above the composer: today's progress and anything urgent.
+    fn render_header(&self, stats: &Stats, theme: &Theme) -> impl IntoElement {
         let total = stats.open + stats.done_today;
         let fraction = if total == 0 {
             0.
         } else {
             stats.done_today as f32 / total as f32
         };
-
-        let pill = |icon: IconName, color: Hsla, label: String| {
-            h_flex()
-                .gap_1p5()
-                .px_2p5()
-                .py_1()
-                .rounded_full()
-                .bg(color.opacity(0.14))
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color)
-                .child(Icon::new(icon).xsmall().text_color(color))
-                .child(label)
-        };
-
         h_flex()
-            .flex_wrap()
-            .gap_x_8()
-            .gap_y_5()
-            .p_6()
-            .rounded_2xl()
-            .bg(fx::wash(theme, 0.20))
-            .border_1()
-            .border_color(theme.border)
-            .child(
-                v_flex()
-                    .flex_1()
-                    // Wraps the chart + ring below instead of squeezing the greeting.
-                    .min_w(px(280.))
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.primary)
-                            .child(
-                                Local::now()
-                                    .format("%A · %B %-d")
-                                    .to_string()
-                                    .to_uppercase(),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child(greeting),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(subtitle),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .pt_2()
-                            .child(pill(
-                                IconName::Flame,
-                                theme.chart_4,
-                                match stats.streak {
-                                    0 => "No streak yet".into(),
-                                    n => format!("{n}-day streak"),
-                                },
-                            ))
-                            .child(pill(
-                                IconName::Zap,
-                                theme.chart_5,
-                                format!("{} done today", stats.done_today),
-                            ))
-                            .when(stats.urgent > 0, |this| {
-                                this.child(pill(
-                                    IconName::Flag,
-                                    hex(Priority::Urgent.color()),
-                                    format!("{} urgent", stats.urgent),
-                                ))
-                            }),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_8()
-                    // The week chart is the first thing to go when the detail panel is open.
-                    .when(self.selected.is_none(), |this| {
-                        this.child(self.render_week(&stats.week, theme))
-                    })
-                    .child(
-                        fx::ring_box(112.)
-                            .child(fx::ring(
-                                "hero-ring",
-                                fraction,
-                                112.,
-                                10.,
-                                fx::brand_pair(theme),
-                                theme,
-                            ))
-                            .child(
-                                v_flex()
-                                    .items_center()
-                                    .child(
-                                        div().text_xl().font_weight(FontWeight::BOLD).child(
-                                            format!("{}%", (fraction * 100.).round() as u32),
-                                        ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child("of today"),
-                                    ),
-                            ),
-                    ),
-            )
-    }
-
-    /// Completions over the last week as springy bars; today glows.
-    fn render_week(&self, week: &[usize], theme: &Theme) -> impl IntoElement {
-        let max = week.iter().copied().max().unwrap_or(0).max(1) as f32;
-        let today = Local::now().date_naive();
-        let bars = week.iter().enumerate().map(|(ix, n)| {
-            let is_today = ix == week.len() - 1;
-            let day = today - chrono::Days::new((week.len() - 1 - ix) as u64);
-            let height = (*n as f32 / max * CHART_H).max(4.);
-            let bar = div()
-                .w(px(10.))
-                .rounded_full()
-                .when(is_today, |this| {
-                    this.bg(fx::brand_gradient(theme, 180.)).shadow(fx::glow(
-                        theme.chart_1.opacity(0.5),
-                        12.,
-                        0.,
-                    ))
-                })
-                .when(!is_today, |this| this.bg(theme.chart_1.opacity(0.28)))
-                .with_spring(
-                    ("week-bar", ix as u64),
-                    SpringAnimation::new(fx::SPRING).to(px(height)).from(px(0.)),
-                    |el, h| el.h(h),
-                );
-            v_flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .h(px(CHART_H))
-                        .flex()
-                        .flex_col()
-                        .justify_end()
-                        .child(bar),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(if is_today {
-                            theme.foreground
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .child(
-                            day.weekday()
-                                .to_string()
-                                .chars()
-                                .next()
-                                .unwrap_or(' ')
-                                .to_string(),
-                        ),
-                )
-        });
-        v_flex()
-            .flex_none()
-            .gap_2()
+            .gap_3()
+            .child(div().text_xl().font_weight(FontWeight::BOLD).child("Tasks"))
             .child(
                 div()
-                    .text_xs()
+                    .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("Last 7 days"),
+                    .child(if total == 0 {
+                        "Nothing open".to_string()
+                    } else {
+                        format!("{} of {total} done today", stats.done_today)
+                    }),
             )
-            .child(h_flex().items_end().gap_2().children(bars))
+            .when(total > 0, |this| {
+                this.child(div().w(px(96.)).child(fx::progress_bar(
+                    "tasks-progress",
+                    fraction,
+                    theme,
+                )))
+            })
+            .when(stats.urgent > 0, |this| {
+                let color = hex(Priority::Urgent.color());
+                this.child(
+                    h_flex()
+                        .gap_1()
+                        .text_sm()
+                        .text_color(color)
+                        .child(Icon::new(IconName::Flag).xsmall().text_color(color))
+                        .child(format!("{} urgent", stats.urgent)),
+                )
+            })
     }
 
     fn render_toast(&self, theme: &Theme) -> Option<impl IntoElement> {
@@ -1474,7 +1303,7 @@ impl Render for TasksPage {
 
         v_flex()
             .gap_5()
-            .child(self.render_hero(&stats, &theme, cx))
+            .child(self.render_header(&stats, &theme))
             .when_some(save_error, |this, error| {
                 this.child(
                     div()

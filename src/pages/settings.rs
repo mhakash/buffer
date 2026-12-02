@@ -27,7 +27,6 @@ const APPEARANCES: [Appearance; 2] = [Appearance::Light, Appearance::Dark];
 pub struct SettingsPage {
     store: Entity<TaskStore>,
     category_input: Entity<InputState>,
-    name_input: Entity<InputState>,
     /// Renames the active workspace as you type.
     workspace_name: Entity<InputState>,
     new_workspace: Entity<InputState>,
@@ -45,12 +44,6 @@ impl SettingsPage {
     pub fn new(store: Entity<TaskStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let category_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("New category name, then Enter"));
-        let name = prefs::get(cx).name.clone();
-        let name_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Your name, for the greeting")
-                .default_value(name)
-        });
         let active = workspaces::get(cx).active().name.clone();
         let workspace_name = cx.new(|cx| {
             InputState::new(window, cx)
@@ -91,18 +84,6 @@ impl SettingsPage {
                     }
                 },
             ),
-            cx.subscribe_in(
-                &name_input,
-                window,
-                |_, input, event: &InputEvent, _, cx| {
-                    if let InputEvent::Change = event {
-                        let name = input.read(cx).value().trim().to_string();
-                        if prefs::get(cx).name != name {
-                            prefs::update(cx, |p| p.name = name);
-                        }
-                    }
-                },
-            ),
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &vault_value,
@@ -129,7 +110,6 @@ impl SettingsPage {
         Self {
             store,
             category_input,
-            name_input,
             workspace_name,
             new_workspace,
             new_workspace_error: None,
@@ -675,22 +655,9 @@ impl Render for SettingsPage {
                         div()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child("Make it yours."),
+                            .child(concat!("Buffer v", env!("CARGO_PKG_VERSION"))),
                     ),
             )
-            .child(fx::enter(
-                card("Profile", cx).child(
-                    div()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(theme.background)
-                        .text_sm()
-                        .child(Input::new(&self.name_input).appearance(false)),
-                ),
-                "settings-profile",
-                0,
-            ))
             .child(fx::enter(
                 card("Appearance", cx)
                     .child(
@@ -729,11 +696,11 @@ impl Render for SettingsPage {
                             ),
                     ),
                 "settings-appearance",
-                1,
+                0,
             ))
-            .child(fx::enter(self.render_workspaces(cx), "settings-workspaces", 2))
-            .child(fx::enter(self.render_vault(cx), "settings-vault", 3))
-            .child(fx::enter(self.render_categories(cx), "settings-categories", 4))
+            .child(fx::enter(self.render_workspaces(cx), "settings-workspaces", 1))
+            .child(fx::enter(self.render_vault(cx), "settings-vault", 2))
+            .child(fx::enter(self.render_categories(cx), "settings-categories", 3))
             .child(fx::enter(
                 card("Data", cx)
                     .child(
@@ -758,7 +725,7 @@ impl Render for SettingsPage {
                         ),
                     ),
                 "settings-data",
-                5,
+                4,
             ))
     }
 }

@@ -1,13 +1,25 @@
 # Notes
 
-Standalone Markdown notes for anything that isn't a task (⌘3; ⌘⇧N creates one from anywhere),
-laid out like Notion across the whole content area: a list pane (newest edit first, search
-filters by content and property values) and the open note as a document. The title is always
-editable (Enter jumps to the body). The body is a Notion-style [block editor](#block-editor);
-the Markdown / Rich text button switches to editing the raw source. Esc closes a property field,
-then the block being edited, then full view. The panel button hides the list (full view). In the
-file the title is the first line (`# Title`). A note left empty (no text, tags or properties) is
-discarded when you leave it; the trash button deletes (with confirmation).
+Standalone Markdown notes for anything that isn't a task (⌘2; ⌘⇧N creates one from anywhere),
+laid out like Notion. Every note is a one-line row in the sidebar's **Notes** section; the open
+note fills the content area as a document. The title is always editable (Enter jumps to the
+body). The body is a Notion-style [block editor](#block-editor); the Markdown / Rich text button
+switches to editing the raw source. Esc closes a property field, then the block being edited.
+In the file the title is the first line (`# Title`). A note left empty (no text, tags,
+properties or sub-pages) is discarded when you leave it; the trash button deletes (with
+confirmation).
+
+## Sub-pages and the sidebar
+
+Notes nest: a note with sub-pages shows a chevron (click to expand). The breadcrumb above a note
+links its parents; its sub-pages are listed at the end of the document.
+
+| Action | How |
+|---|---|
+| New note / sub-page | **+** on the Notes header / **+** on a row (hover) |
+| Reorder or nest | Drag a row: top or bottom edge = before / after it, middle = inside it; onto **Notes** = top level |
+| Row menu | **⋯** (hover): Add sub-page, Move to top level, Delete (deletes its sub-pages too, with confirmation) |
+| Search | **Search notes** at the top of the section (⌘P): filters content and property values, newest edit first; Enter opens the first match, Esc clears |
 
 Properties under the title: Created, Edited, Tags (the task categories; + toggles), and any
 number of your own text properties ("Add a property" → name, Enter → value). Click a value to

@@ -19,6 +19,8 @@ actions!(
         ShowSettings,
         ToggleTimer,
         NewWorkspace,
+        ToggleSidebar,
+        SearchNotes,
     ]
 );
 
@@ -29,9 +31,11 @@ pub fn init(cx: &mut App) {
         bind("secondary-shift-t", ToggleTheme, cx),
         bind("secondary-n", NewTask, cx),
         bind("secondary-1", ShowTasks, cx),
-        bind("secondary-2", ShowFocus, cx),
-        bind("secondary-3", ShowNotes, cx),
-        bind("secondary-4", ShowBlocks, cx),
+        bind("secondary-2", ShowNotes, cx),
+        bind("secondary-3", ShowBlocks, cx),
+        bind("secondary-4", ShowFocus, cx),
+        bind("secondary-\\", ToggleSidebar, cx),
+        bind("secondary-p", SearchNotes, cx),
         bind("secondary-shift-n", NewNote, cx),
         bind("secondary-shift-f", ToggleTimer, cx),
         bind("secondary-,", ShowSettings, cx),
@@ -58,11 +62,13 @@ pub fn init(cx: &mut App) {
         ]),
         Menu::new("View").items([
             MenuItem::action("Tasks", ShowTasks),
-            MenuItem::action("Focus", ShowFocus),
             MenuItem::action("Notes", ShowNotes),
             MenuItem::action("Blocks", ShowBlocks),
+            MenuItem::action("Focus", ShowFocus),
             MenuItem::action("Settings", ShowSettings),
             MenuItem::separator(),
+            MenuItem::action("Search Notes", SearchNotes),
+            MenuItem::action("Toggle Sidebar", ToggleSidebar),
             MenuItem::action("Toggle Light/Dark", ToggleTheme),
         ]),
     ]);

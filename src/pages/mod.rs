@@ -1,5 +1,6 @@
 mod blocks;
 mod focus;
+mod note_tree;
 mod notes;
 mod settings;
 mod task_detail;
@@ -9,6 +10,7 @@ use gpui_kit::assets::IconName;
 
 pub use blocks::BlocksPage;
 pub use focus::FocusPage;
+pub use note_tree::{NoteTree, ROW_H as TREE_ROW_H, TreeEvent};
 pub use notes::NotesPage;
 pub use settings::SettingsPage;
 pub use task_detail::{
@@ -16,24 +18,22 @@ pub use task_detail::{
 };
 pub use tasks::TasksPage;
 
-/// Every top-level page shown in the sidebar. Add a variant here to add a page.
+/// Every top-level page. Add a variant here (and to `MAIN` or `FOOTER`) to add a page;
+/// Notes is reached through the note tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Tasks,
-    Focus,
     Notes,
     Blocks,
+    Focus,
     Settings,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
-        Page::Tasks,
-        Page::Focus,
-        Page::Notes,
-        Page::Blocks,
-        Page::Settings,
-    ];
+    /// Main pages, at the top of the sidebar.
+    pub const MAIN: [Page; 2] = [Page::Tasks, Page::Blocks];
+    /// Secondary pages, at the bottom of the sidebar.
+    pub const FOOTER: [Page; 2] = [Page::Focus, Page::Settings];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -68,9 +68,9 @@ impl Page {
     pub fn shortcut(self) -> &'static str {
         match self {
             Page::Tasks => "⌘1",
-            Page::Focus => "⌘2",
-            Page::Notes => "⌘3",
-            Page::Blocks => "⌘4",
+            Page::Notes => "⌘2",
+            Page::Blocks => "⌘3",
+            Page::Focus => "⌘4",
             Page::Settings => "⌘,",
         }
     }

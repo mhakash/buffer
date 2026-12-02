@@ -1,7 +1,8 @@
-//! Standalone Markdown notes, Notion-style: a list pane and a document pane that fill the
-//! content area. The title is always editable; the body is a Notion-style block editor
-//! (`editor`), or its Markdown source. Full view hides the list. Files are links in the
-//! content (`/file`, drag and drop); the ones it references are listed at the end.
+//! Standalone Markdown notes, Notion-style: the open note as a document filling the content
+//! area (the note tree lives in the sidebar, `note_tree.rs`). The title is always editable; the
+//! body is a Notion-style block editor (`editor`), or its Markdown source. Files are links in
+//! the content (`/file`, drag and drop); the ones it references are listed at the end, after
+//! the note's sub-pages.
 
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Size, Theme,
@@ -12,8 +13,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, Entity, FocusHandle, FontWeight, SharedString, Subscription, Window,
-    assets::IconName, div, prelude::*, px, rgb,
+    AnyElement, Context, Entity, EventEmitter, FocusHandle, FontWeight, SharedString, Subscription,
+    Window, assets::IconName, div, prelude::*, px, rgb,
 };
 
 use super::task_detail::when;
@@ -27,10 +28,11 @@ use crate::{
     tasks::{TaskStore, is_url},
 };
 
-const LIST_W: f32 = 272.;
-/// Reading width of the document; full view allows a little more.
-const DOC_W: f32 = 720.;
-const DOC_FULL_W: f32 = 860.;
+/// Reading width of the document.
+const DOC_W: f32 = 760.;
+
+/// The open note changed (`None` = no notes); the sidebar tree highlights it.
+pub struct NoteSelected(pub Option<NoteId>);
 
 pub struct NotesPage {
     store: Entity<NoteStore>,
@@ -40,11 +42,8 @@ pub struct NotesPage {
     /// Body shows the Markdown source instead of the block editor.
     source: bool,
     blocks: Entity<BlockEditor>,
-    /// List hidden, document takes the whole area.
-    full: bool,
     title: Entity<InputState>,
     editor: Entity<TextareaState>,
-    search: Entity<InputState>,
     /// Property whose value is being edited in `prop_input`.
     editing_prop: Option<usize>,
     prop_input: Entity<InputState>,
@@ -70,7 +69,6 @@ impl NotesPage {
                 .auto_grow(12, 5000)
                 .placeholder("Write in Markdown: # headings, - [ ] checklists, `code`, links…")
         });
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let blocks = cx.new(|cx| BlockEditor::new(window, cx));
         let subscriptions = vec![
             // Keep a selection whenever there's a note (first launch, after a delete).
@@ -78,7 +76,6 @@ impl NotesPage {
                 this.ensure_selection(window, cx);
                 cx.notify();
             }),
-            cx.observe(&search, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &blocks,
                 window,
@@ -178,10 +175,8 @@ impl NotesPage {
             selected: None,
             source: false,
             blocks,
-            full: false,
             title,
             editor,
-            search,
             focus_handle: cx.focus_handle(),
             drag_scroll: DragScroll::default(),
             outline: Outline::default(),
@@ -200,15 +195,23 @@ impl NotesPage {
         }
     }
 
-    pub fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn store(&self) -> Entity<NoteStore> {
+        self.store.clone()
+    }
+
+    pub fn selected(&self) -> Option<NoteId> {
+        self.selected
+    }
+
+    /// New note (a sub-page of `parent`, if given), opened with the title focused.
+    pub fn create(&mut self, parent: Option<NoteId>, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_if_empty(cx);
-        self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        let id = self.store.update(cx, |s, cx| s.create(cx));
+        let id = self.store.update(cx, |s, cx| s.create(parent, cx));
         self.show(id, window, cx);
         self.title.update(cx, |t, cx| t.focus(window, cx));
     }
 
-    fn select(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn select(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected != Some(id) {
             self.drop_if_empty(cx);
             self.show(id, window, cx);
@@ -218,6 +221,7 @@ impl NotesPage {
 
     fn show(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(id);
+        cx.emit(NoteSelected(Some(id)));
         self.source = false;
         self.editing_prop = None;
         self.adding_prop = false;
@@ -249,6 +253,7 @@ impl NotesPage {
             None => {
                 self.selected = None;
                 self.source = false;
+                cx.emit(NoteSelected(None));
             }
         }
     }
@@ -309,7 +314,7 @@ impl NotesPage {
         cx.notify();
     }
 
-    /// Esc: close a property field, leave the editor, then full view.
+    /// Esc: close a property field, then leave the source.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing_prop.is_some() || self.adding_prop {
             self.editing_prop = None;
@@ -318,16 +323,15 @@ impl NotesPage {
             cx.notify();
         } else if self.source {
             self.preview(window, cx);
-        } else if self.full {
-            self.full = false;
-            cx.notify();
         }
     }
 
-    /// A note left blank isn't worth keeping: leaving it removes it.
+    /// A note left blank isn't worth keeping: leaving it removes it (unless it has sub-pages).
     fn drop_if_empty(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
         if let Some(id) = self.selected
-            && self.store.read(cx).note(id).is_some_and(|n| {
+            && !store.has_children(id)
+            && store.note(id).is_some_and(|n| {
                 n.text.trim().is_empty() && n.tags.is_empty() && n.props.is_empty()
             })
         {
@@ -337,161 +341,60 @@ impl NotesPage {
         }
     }
 
-    fn render_list(
-        &self,
-        notes: &[Note],
-        count: usize,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let header = h_flex()
-            .gap_2()
-            .pl_4()
-            .pr_2()
-            .pt_3()
-            .pb_2()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Notes"),
-            )
-            .when(count > 0, |this| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(count.to_string()),
-                )
-            })
-            .child(div().flex_1())
-            .child(
-                icon_button(
-                    "new-note",
-                    IconName::Plus,
-                    theme.muted_foreground,
-                    "New note (⌘⇧N)",
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.create(window, cx))),
-            );
-
-        let search = h_flex()
-            .mx_3()
-            .mb_2()
-            .gap_2()
-            .px_3()
-            .rounded_xl()
-            .bg(theme.secondary)
-            .text_sm()
-            .child(
-                Icon::new(IconName::Search)
-                    .small()
-                    .text_color(theme.muted_foreground),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.search).appearance(false).cleanable(true)),
-            );
-
-        let rows = notes.iter().map(|note| {
-            let id = note.id;
-            let selected = self.selected == Some(id);
-            let snippet = note.snippet();
-            v_flex()
-                .id(("note-row", id))
-                .px_3()
-                .py_2()
-                .gap_0p5()
-                .rounded_xl()
-                .cursor_pointer()
-                .when(selected, |s| s.bg(theme.secondary_active))
-                .when(!selected, |s| s.hover(|s| s.bg(theme.secondary)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .truncate()
-                        .child(note.title()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .truncate()
-                        .child(if snippet.is_empty() {
-                            when(note.updated_at)
-                        } else {
-                            format!("{} · {snippet}", when(note.updated_at))
-                        }),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| this.select(id, window, cx)))
-        });
-        let no_match = notes.is_empty() && count > 0;
-
-        v_flex()
-            .flex_none()
-            .w(px(LIST_W))
-            .h_full()
-            .rounded_2xl()
-            .bg(theme.group_box)
-            .border_1()
-            .border_color(theme.border)
-            .overflow_hidden()
-            .child(header)
-            .child(search)
-            .child(
-                div()
-                    .id("notes-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_2()
-                    .pb_2()
-                    .child(v_flex().gap_0p5().children(rows))
-                    .when(no_match, |this| {
-                        this.child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child("No matching notes"),
-                        )
-                    }),
-            )
-    }
-
     fn render_toolbar(
         &self,
         note: Option<&Note>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let full = self.full;
         let source = self.source;
+        let ancestors = note
+            .map(|n| self.store.read(cx).ancestors(n.id))
+            .unwrap_or_default();
+        // Breadcrumb: the notes above this one (click to open), then this one.
+        let crumbs = h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_0p5()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .children(ancestors.into_iter().map(|a| {
+                let id = a.id;
+                h_flex()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .id(("note-crumb", id))
+                            .min_w_0()
+                            .max_w(px(180.))
+                            .truncate()
+                            .px_1p5()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.secondary).text_color(theme.foreground))
+                            .child(a.title())
+                            .on_click(
+                                cx.listener(move |this, _, window, cx| this.select(id, window, cx)),
+                            ),
+                    )
+                    .child(div().flex_none().child("/"))
+            }))
+            .when_some(note, |this, note| {
+                this.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .px_1p5()
+                        .text_color(theme.foreground)
+                        .child(note.title()),
+                )
+            });
         h_flex()
             .gap_1()
             .px_3()
             .pt_3()
-            .child(
-                icon_button(
-                    "notes-full",
-                    if full {
-                        IconName::PanelLeftOpen
-                    } else {
-                        IconName::PanelLeftClose
-                    },
-                    theme.muted_foreground,
-                    if full { "Show list" } else { "Full view" },
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.full = !full;
-                    cx.notify();
-                })),
-            )
-            .child(div().flex_1())
+            .child(crumbs)
             .when_some(note, |this, note| {
                 let id = note.id;
                 let title = note.title();
@@ -531,13 +434,10 @@ impl NotesPage {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let store = this.store.clone();
-                        confirm_delete(
-                            window,
-                            cx,
-                            "Delete note?",
-                            format!("“{title}” will be deleted."),
-                            move |_, cx| store.update(cx, |s, cx| s.delete(id, cx)),
-                        );
+                        let message = delete_message(&title, store.read(cx).subtree(id).len() - 1);
+                        confirm_delete(window, cx, "Delete note?", message, move |_, cx| {
+                            store.update(cx, |s, cx| s.delete(id, cx))
+                        });
                     })),
                 )
             })
@@ -748,6 +648,51 @@ impl NotesPage {
             .into_any_element()
     }
 
+    /// Links to the note's sub-pages, after the body.
+    fn render_sub_pages(
+        &self,
+        id: NoteId,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let children = self.store.read(cx).children(Some(id));
+        if children.is_empty() {
+            return None;
+        }
+        Some(
+            v_flex()
+                .pt_2()
+                .gap_0p5()
+                .children(children.into_iter().map(|child| {
+                    let cid = child.id;
+                    h_flex()
+                        .id(("note-sub-page", cid))
+                        .h(px(30.))
+                        .px_1()
+                        .gap_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.secondary))
+                        .child(
+                            Icon::new(IconName::FileText)
+                                .small()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .child(child.title()),
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.select(cid, window, cx)),
+                        )
+                })),
+        )
+    }
+
     fn render_outline(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.source {
             return None;
@@ -795,22 +740,28 @@ impl NotesPage {
                     .text_color(theme.muted_foreground)
                     .child("Meeting notes, snippets, ideas — click or press ⌘⇧N."),
             )
-            .on_click(cx.listener(|this, _, window, cx| this.create(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.create(None, window, cx)))
+    }
+}
+
+impl EventEmitter<NoteSelected> for NotesPage {}
+
+/// Confirmation text for deleting a note with `nested` sub-pages under it.
+pub fn delete_message(title: &str, nested: usize) -> String {
+    match nested {
+        0 => format!("“{title}” will be deleted."),
+        1 => format!("“{title}” and its sub-page will be deleted."),
+        n => format!("“{title}” and {n} sub-pages under it will be deleted."),
     }
 }
 
 impl Render for NotesPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let query = self.search.read(cx).value().trim().to_string();
-        let all = self.store.read(cx).notes();
-        let count = all.len();
-        let visible: Vec<Note> = all.into_iter().filter(|n| n.matches(&query)).collect();
         let current = self
             .selected
             .and_then(|id| self.store.read(cx).note(id).cloned());
         let error: Option<SharedString> = self.store.read(cx).save_error.clone();
-        let doc_w = if self.full { DOC_FULL_W } else { DOC_W };
 
         let document = v_flex()
             .flex_1()
@@ -836,7 +787,7 @@ impl Render for NotesPage {
                             .child(
                                 v_flex()
                                     .w_full()
-                                    .max_w(px(doc_w))
+                                    .max_w(px(DOC_W))
                                     .mx_auto()
                                     .px_12()
                                     .pt_6()
@@ -856,6 +807,7 @@ impl Render for NotesPage {
                                     )
                                     .child(self.render_properties(note, &theme, cx))
                                     .child(self.render_body())
+                                    .children(self.render_sub_pages(note.id, &theme, cx))
                                     .children(file_list(
                                         "note-file",
                                         note.split().content,
@@ -875,12 +827,8 @@ impl Render for NotesPage {
         h_flex()
             .size_full()
             .items_stretch()
-            .gap_3()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
-            .when(!self.full, |this| {
-                this.child(self.render_list(&visible, count, &theme, cx))
-            })
             .child(document)
     }
 }

@@ -8,7 +8,6 @@ mod net;
 mod notes;
 mod pages;
 mod prefs;
-mod quotes;
 mod storage;
 mod tasks;
 mod theme;

@@ -16,30 +16,25 @@ use gpui_kit::{
 };
 
 use crate::{
-    APP_NAME,
     actions::{
-        CloseWindow, NewNote, NewTask, NewWorkspace, ShowBlocks, ShowFocus, ShowNotes,
-        ShowSettings, ShowTasks, ToggleTimer,
+        CloseWindow, NewNote, NewTask, NewWorkspace, SearchNotes, ShowBlocks, ShowFocus, ShowNotes,
+        ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
-    components::{
-        aurora::Aurora,
-        fx::{self, SPRING},
-        icon_button, lightbox,
-    },
+    components::{aurora::Aurora, fx, icon_button, lightbox},
     focus::FocusTimer,
     pages::{
-        BlocksPage, DetailEvent, FocusPage, NotesPage, OpenTask, PANEL_MIN_W, Page, ResizePanel,
-        SettingsPage, TaskDetail, TasksPage,
+        BlocksPage, DetailEvent, FocusPage, NoteTree, NotesPage, OpenTask, PANEL_MIN_W, Page,
+        ResizePanel, SettingsPage, TaskDetail, TasksPage, TreeEvent,
     },
-    prefs, quotes,
-    tasks::{TaskStore, completions_by_day, streak},
-    theme::{self, Appearance},
+    prefs,
+    tasks::TaskStore,
     workspaces,
 };
 
-const NAV_ITEM_H: f32 = 40.;
-const NAV_GAP: f32 = 4.;
-const SIDEBAR_W: f32 = 236. + 12.;
+const ROW_H: f32 = crate::pages::TREE_ROW_H;
+const SIDEBAR_W: f32 = 224.;
+/// Room the sidebar takes from the content when shown (`ml_2` + width).
+const SIDEBAR_SPACE: f32 = SIDEBAR_W + 8.;
 /// The list keeps at least this much room before the detail panel floats over it instead.
 const MIN_CONTENT_W: f32 = 480.;
 /// Right/bottom margin around the detail panel (`mr_3`).
@@ -55,6 +50,7 @@ pub struct Workspace {
     tasks: Entity<TasksPage>,
     focus: Entity<FocusPage>,
     notes: Entity<NotesPage>,
+    tree: Entity<NoteTree>,
     blocks: Entity<BlocksPage>,
     settings: Entity<SettingsPage>,
     detail: Entity<TaskDetail>,
@@ -74,6 +70,7 @@ struct Content {
     tasks: Entity<TasksPage>,
     focus: Entity<FocusPage>,
     notes: Entity<NotesPage>,
+    tree: Entity<NoteTree>,
     blocks: Entity<BlocksPage>,
     settings: Entity<SettingsPage>,
     detail: Entity<TaskDetail>,
@@ -88,6 +85,7 @@ impl Content {
         let tasks = cx.new(|cx| TasksPage::new(store.clone(), window, cx));
         let focus = cx.new(|cx| FocusPage::new(timer.clone(), store.clone(), cx));
         let notes = cx.new(|cx| NotesPage::new(store.clone(), window, cx));
+        let tree = cx.new(|cx| NoteTree::new(&notes, window, cx));
         let blocks = cx.new(|cx| BlocksPage::new(window, cx));
         let settings = cx.new(|cx| SettingsPage::new(store.clone(), window, cx));
         let detail = cx.new(|cx| TaskDetail::new(store.clone(), window, cx));
@@ -100,6 +98,22 @@ impl Content {
             cx.subscribe_in(&focus, window, |this, _, e: &OpenTask, window, cx| {
                 this.open_task(e.0, window, cx)
             }),
+            cx.subscribe_in(
+                &tree,
+                window,
+                |this, _, e: &TreeEvent, window, cx| match e {
+                    TreeEvent::Open(id) => {
+                        let id = *id;
+                        this.navigate(Page::Notes, window, cx);
+                        this.notes.update(cx, |n, cx| n.select(id, window, cx));
+                    }
+                    TreeEvent::Create(parent) => {
+                        let parent = *parent;
+                        this.navigate(Page::Notes, window, cx);
+                        this.notes.update(cx, |n, cx| n.create(parent, window, cx));
+                    }
+                },
+            ),
             cx.subscribe(&detail, |this, _, event: &DetailEvent, cx| match event {
                 DetailEvent::Close => {
                     this.tasks.update(cx, |t, cx| t.set_selected(None, cx));
@@ -114,6 +128,7 @@ impl Content {
             tasks,
             focus,
             notes,
+            tree,
             blocks,
             settings,
             detail,
@@ -171,6 +186,7 @@ impl Workspace {
             tasks: content.tasks,
             focus: content.focus,
             notes: content.notes,
+            tree: content.tree,
             blocks: content.blocks,
             settings: content.settings,
             detail: content.detail,
@@ -187,6 +203,7 @@ impl Workspace {
         self.tasks = content.tasks;
         self.focus = content.focus;
         self.notes = content.notes;
+        self.tree = content.tree;
         self.blocks = content.blocks;
         self.settings = content.settings;
         self.detail = content.detail;
@@ -211,6 +228,8 @@ impl Workspace {
 
     fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.active = page;
+        self.tree
+            .update(cx, |t, cx| t.set_active(page == Page::Notes, cx));
         // A task open as a full page covers the page; leaving it closes the task.
         if self.detail.read(cx).is_full_page() {
             self.detail.update(cx, |d, cx| {
@@ -241,12 +260,30 @@ impl Workspace {
         }
     }
 
-    fn render_title_bar(&self, theme: &Theme) -> impl IntoElement {
+    fn render_title_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Local::now();
+        let hidden = prefs::get(cx).sidebar_hidden;
         TitleBar::new()
             .bg(theme.transparent)
             .border_b_0()
-            .child(div())
+            .child(
+                icon_button(
+                    "toggle-sidebar",
+                    if hidden {
+                        IconName::PanelLeftOpen
+                    } else {
+                        IconName::PanelLeftClose
+                    },
+                    theme.muted_foreground,
+                    if hidden {
+                        "Show sidebar (⌘\\)"
+                    } else {
+                        "Hide sidebar (⌘\\)"
+                    },
+                )
+                .xsmall()
+                .on_click(|_, _, cx| toggle_sidebar(cx)),
+            )
             .child(
                 h_flex()
                     .pr_4()
@@ -264,48 +301,36 @@ impl Workspace {
             )
     }
 
-    fn render_brand(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Notion-style workspace switcher: logo, workspace name, menu on click.
+    fn render_switcher(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let mark = div()
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
-            .size(px(36.))
-            .rounded(px(8.))
+            .size(px(20.))
+            .rounded(px(5.))
             .bg(fx::brand_gradient(theme, 150.))
-            .shadow(fx::glow(theme.chart_1.opacity(0.45), 18., 0.))
-            .child(fx::logo(22., theme.primary_foreground));
+            .child(fx::logo(12., theme.primary_foreground));
         let name = workspaces::get(cx).active().name.clone();
         let mut header = SidebarHeader::new();
         header.interactivity().element_id = Some("workspace-switcher".into());
-        // Notion-style: the brand block is the workspace switcher.
         header
             .group("workspace-switcher")
-            .gap_3()
-            .p_1()
-            .rounded_xl()
+            .h(px(ROW_H))
+            .gap_2()
+            .px_1p5()
+            .rounded_md()
             .cursor_pointer()
             .child(mark)
             .child(
-                v_flex()
+                div()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::BOLD)
-                            .child(APP_NAME),
-                    )
-                    .child(
-                        h_flex()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(div().min_w_0().truncate().child(name))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .child(format!(" · v{}", env!("CARGO_PKG_VERSION"))),
-                            ),
-                    ),
+                    .truncate()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
             )
             .child(
                 div()
@@ -340,226 +365,126 @@ impl Workspace {
             })
     }
 
-    fn render_nav(&self, theme: &Theme, ambient: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.store.read(cx).open_count();
-        let timer = self.timer.read(cx);
-        let timer_label = timer.is_active().then(|| timer.clock());
-        let timer_running = timer.is_running();
-        let active_ix = Page::ALL
-            .iter()
-            .position(|p| *p == self.active)
-            .unwrap_or(0);
-
-        let indicator = div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .h(px(NAV_ITEM_H))
-            .rounded_xl()
-            .bg(theme.secondary_active)
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top(px(10.))
-                    .w(px(3.))
-                    .h(px(NAV_ITEM_H - 20.))
-                    .rounded_full()
-                    .bg(fx::brand_gradient(theme, 180.))
-                    .shadow(fx::glow(theme.chart_1.opacity(0.6), 10., 0.)),
-            )
-            .with_spring(
-                "nav-indicator",
-                SpringAnimation::new(SPRING).to(px(active_ix as f32 * (NAV_ITEM_H + NAV_GAP))),
-                |el, top| el.top(top),
-            );
-
-        let items = Page::ALL.into_iter().map(|page| {
-            let active = page == self.active;
-            let suffix: Option<gpui_kit::AnyElement> = match page {
-                Page::Tasks if open > 0 => Some(
+    /// One sidebar row per page: icon, label, then a count, the running timer, or (on hover)
+    /// the shortcut.
+    fn render_nav_item(
+        &self,
+        page: Page,
+        theme: &Theme,
+        ambient: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let active = page == self.active;
+        let suffix: Option<gpui_kit::AnyElement> = match page {
+            Page::Tasks => {
+                let open = self.store.read(cx).open_count();
+                (open > 0).then(|| {
                     div()
-                        .px_2()
-                        .rounded_full()
-                        .bg(theme.primary.opacity(0.18))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.primary)
+                        .text_color(theme.muted_foreground)
                         .child(open.to_string())
-                        .into_any_element(),
-                ),
-                Page::Focus => timer_label.clone().map(|label| {
+                        .into_any_element()
+                })
+            }
+            Page::Focus => {
+                let timer = self.timer.read(cx);
+                let running = timer.is_running();
+                timer.is_active().then(|| {
                     let dot = div().size_1p5().rounded_full().bg(theme.chart_3);
                     h_flex()
                         .gap_1p5()
-                        .px_2()
-                        .rounded_full()
-                        .bg(theme.chart_3.opacity(0.16))
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.chart_3)
-                        .child(fx::pulse(dot, "timer-dot", ambient && timer_running, 0.25))
-                        .child(label)
+                        .child(fx::pulse(dot, "timer-dot", ambient && running, 0.25))
+                        .child(timer.clock())
                         .into_any_element()
-                }),
-                _ => None,
-            };
-            let group = SharedString::from(format!("nav-{}", page.label()));
-            let shortcut = suffix.is_none().then(|| {
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .opacity(0.)
-                    .group_hover(group.clone(), |s| s.opacity(1.))
-                    .child(page.shortcut())
-            });
-            h_flex()
-                .id(group.clone())
-                .group(group)
-                .relative()
-                .h(px(NAV_ITEM_H))
-                .gap_3()
-                .px_3()
-                .rounded_xl()
-                .cursor_pointer()
-                .text_sm()
-                .when(!active, |this| {
-                    this.text_color(theme.muted_foreground)
-                        .hover(|s| s.bg(theme.secondary))
                 })
-                .when(active, |this| {
-                    this.text_color(theme.foreground)
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .child(Icon::new(page.icon()).text_color(if active {
-                    theme.primary
-                } else {
-                    theme.muted_foreground
-                }))
-                .child(div().flex_1().child(page.label()))
-                .children(suffix)
-                .children(shortcut)
-                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
-        });
-
-        div()
-            .relative()
-            .child(indicator)
-            .child(v_flex().gap(px(NAV_GAP)).children(items))
-    }
-
-    fn render_today_card(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let store = self.store.read(cx);
-        let today = Local::now().date_naive();
-        let by_day = completions_by_day(store.tasks());
-        let done_today = by_day.get(&today).copied().unwrap_or(0);
-        let open = store.open_count();
-        let streak = streak(&by_day, today);
-        let total = done_today + open;
-        let fraction = if total == 0 {
-            0.
-        } else {
-            done_today as f32 / total as f32
+            }
+            _ => None,
         };
-
-        v_flex()
+        let group = SharedString::from(format!("nav-{}", page.label()));
+        let shortcut = suffix.is_none().then(|| {
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .opacity(0.)
+                .group_hover(group.clone(), |s| s.opacity(1.))
+                .child(page.shortcut())
+        });
+        h_flex()
+            .id(group.clone())
+            .group(group)
+            .h(px(ROW_H))
+            .flex_none()
             .gap_2()
-            .p_3()
-            .rounded_2xl()
-            .bg(fx::wash(theme, 0.16))
+            .px_1p5()
+            .rounded_md()
+            .cursor_pointer()
+            .text_sm()
+            .when(!active, |this| {
+                this.text_color(theme.sidebar_foreground)
+                    .hover(|s| s.bg(theme.secondary))
+            })
+            .when(active, |this| {
+                this.bg(theme.secondary_active)
+                    .text_color(theme.foreground)
+                    .font_weight(FontWeight::MEDIUM)
+            })
             .child(
-                h_flex()
-                    .justify_between()
-                    .text_xs()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Today"))
-                    .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{done_today}/{total}")),
-                    ),
+                div()
+                    .flex_none()
+                    .size(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(page.icon()).small().text_color(if active {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    })),
             )
-            .child(fx::progress_bar("sidebar-progress", fraction, theme))
-            .child(
-                h_flex()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(
-                        Icon::new(IconName::Flame)
-                            .xsmall()
-                            .text_color(if streak > 0 {
-                                theme.chart_4
-                            } else {
-                                theme.muted_foreground
-                            }),
-                    )
-                    .child(match streak {
-                        0 => "Start a streak today".to_string(),
-                        1 => "1-day streak".to_string(),
-                        n => format!("{n}-day streak"),
-                    }),
-            )
+            .child(div().flex_1().child(page.label()))
+            .children(suffix)
+            .children(shortcut)
+            .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
+            .into_any_element()
     }
 
     fn render_sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let ambient = fx::ambient(cx);
-        let dark = Appearance::current(cx) == Appearance::Dark;
+        let mut main = Vec::new();
+        for page in Page::MAIN {
+            main.push(self.render_nav_item(page, theme, ambient, cx));
+        }
+        let mut footer = Vec::new();
+        for page in Page::FOOTER {
+            footer.push(self.render_nav_item(page, theme, ambient, cx));
+        }
 
         v_flex()
             .flex_none()
-            .w(px(236.))
-            .ml_3()
-            .mb_3()
-            .p_3()
-            .gap_5()
-            .rounded_2xl()
+            .w(px(SIDEBAR_W))
+            .ml_2()
+            .mb_2()
+            .p_1p5()
+            .gap_0p5()
+            .rounded_xl()
             .bg(theme.sidebar)
             .border_1()
             .border_color(theme.border)
-            .child(self.render_brand(theme, cx))
-            .child(self.render_nav(theme, ambient, cx))
-            .child(div().flex_1())
-            .child(self.render_today_card(theme, cx))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_start()
-                    .px_1()
-                    .child(
-                        Icon::new(IconName::Quote)
-                            .xsmall()
-                            .flex_none()
-                            .mt_0p5()
-                            .text_color(theme.chart_1),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .italic()
-                            .text_color(theme.muted_foreground)
-                            .child(quotes::today()),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .justify_between()
-                    .px_1()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child("⌘N task · ⌘⇧N note")
-                    .child(
-                        icon_button(
-                            "toggle-theme",
-                            if dark { IconName::Sun } else { IconName::Moon },
-                            theme.muted_foreground,
-                            "Toggle light/dark (⌘⇧T)",
-                        )
-                        .on_click(|_, _, cx| theme::toggle(cx)),
-                    ),
-            )
+            .child(self.render_switcher(theme, cx))
+            .child(div().h_2())
+            .children(main)
+            .child(div().h_3())
+            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .child(div().h_px().mx_1p5().my_1().bg(theme.border))
+            .children(footer)
     }
+}
+
+fn toggle_sidebar(cx: &mut gpui_kit::App) {
+    prefs::update(cx, |p| p.sidebar_hidden = !p.sidebar_hidden);
 }
 
 /// Window root: the drifting backdrop and the workspace as sibling views. `Workspace` is cached,
@@ -625,9 +550,11 @@ impl Render for Workspace {
         let full_page = show_detail && self.detail.read(cx).is_full_page();
         let own_panes = self.active.owns_panes();
         let viewport_w = f32::from(window.viewport_size().width);
-        let panel_w = clamp_panel_width(prefs::get(cx).detail_width, viewport_w);
+        let sidebar = !prefs::get(cx).sidebar_hidden;
+        let sidebar_w = if sidebar { SIDEBAR_SPACE } else { 0. };
+        let panel_w = clamp_panel_width(prefs::get(cx).detail_width, viewport_w, sidebar_w);
         // Dock the panel beside the page only if the page keeps room to breathe.
-        let docked = viewport_w >= SIDEBAR_W + MIN_CONTENT_W + panel_w + EDGE;
+        let docked = viewport_w >= sidebar_w + MIN_CONTENT_W + panel_w + EDGE;
 
         let page = div()
             .w_full()
@@ -666,7 +593,8 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| {
                 this.navigate(Page::Notes, window, cx);
-                this.notes.update(cx, |notes, cx| notes.create(window, cx));
+                this.notes
+                    .update(cx, |notes, cx| notes.create(None, window, cx));
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| {
                 this.navigate(Page::Settings, window, cx)
@@ -680,12 +608,24 @@ impl Render for Workspace {
                 this.timer.update(cx, |timer, cx| timer.toggle(cx));
             }))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(|_: &ToggleSidebar, _, cx| toggle_sidebar(cx))
+            .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
+                if prefs::get(cx).sidebar_hidden {
+                    toggle_sidebar(cx);
+                }
+                this.tree.update(cx, |t, cx| t.focus_search(window, cx));
+            }))
             // Dragging the detail panel's left edge: width follows the pointer; saved on drop.
             .on_drag_move::<ResizePanel>(cx.listener(
                 |_, event: &DragMoveEvent<ResizePanel>, window, cx| {
                     let viewport_w = f32::from(window.viewport_size().width);
                     let width = viewport_w - f32::from(event.event.position.x) - EDGE;
-                    let width = clamp_panel_width(width, viewport_w);
+                    let sidebar_w = if prefs::get(cx).sidebar_hidden {
+                        0.
+                    } else {
+                        SIDEBAR_SPACE
+                    };
+                    let width = clamp_panel_width(width, viewport_w, sidebar_w);
                     if (prefs::get(cx).detail_width - width).abs() >= 1. {
                         prefs::set_detail_width(cx, width);
                         cx.notify();
@@ -703,21 +643,23 @@ impl Render for Workspace {
                     .absolute()
                     .inset_0()
                     .size_full()
-                    .child(self.render_title_bar(&theme))
+                    .child(self.render_title_bar(&theme, cx))
                     .child(
                         h_flex()
                             .relative()
                             .items_stretch()
                             .flex_1()
                             .min_h_0()
-                            .child(self.render_sidebar(&theme, cx))
+                            .when(sidebar, |this| this.child(self.render_sidebar(&theme, cx)))
                             // Notes and Blocks manage their own panes and scrolling.
                             .when(own_panes, |this| {
-                                this.child(div().flex_1().min_w_0().mr_3().mb_3().child(fx::enter(
-                                    div().size_full().child(self.active_view()),
-                                    ("page", page_id),
-                                    0,
-                                )))
+                                this.child(div().flex_1().min_w_0().ml_2().mr_2().mb_2().child(
+                                    fx::enter(
+                                        div().size_full().child(self.active_view()),
+                                        ("page", page_id),
+                                        0,
+                                    ),
+                                ))
                             })
                             .when(!full_page && !own_panes, |this| {
                                 this.child(
@@ -779,12 +721,12 @@ impl Render for Workspace {
 
 /// Keeps the side panel between its minimum and what leaves the list usable (or, when the
 /// window is too narrow to dock, what still fits beside the sidebar).
-fn clamp_panel_width(width: f32, viewport_w: f32) -> f32 {
-    let docked_max = viewport_w - SIDEBAR_W - MIN_CONTENT_W - EDGE;
+fn clamp_panel_width(width: f32, viewport_w: f32, sidebar_w: f32) -> f32 {
+    let docked_max = viewport_w - sidebar_w - MIN_CONTENT_W - EDGE;
     let max = if docked_max >= PANEL_MIN_W {
         docked_max
     } else {
-        viewport_w - SIDEBAR_W - 2. * EDGE
+        viewport_w - sidebar_w - 2. * EDGE
     };
     width.min(max).max(PANEL_MIN_W)
 }

@@ -1,6 +1,7 @@
 //! Standalone Markdown notes (not tied to a task). Index in `notes.json`, each body in
 //! `notes/<id>.md`; files linked from a note's content live in `notes/<id>/` (see
 //! [`crate::files`]). All mutations go through `NoteStore`, which saves and notifies.
+//! Notes form a tree (sub-pages) through `parent`; siblings keep the index's order.
 
 use chrono::{DateTime, Utc};
 use gpui_kit::{Context, SharedString};
@@ -28,6 +29,20 @@ pub struct Note {
     /// Free-form properties (Notion-style), in display order.
     #[serde(default)]
     pub props: Vec<Property>,
+    /// The note this is a sub-page of; `None` = top level (also when the parent is gone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<NoteId>,
+}
+
+/// Where [`NoteStore::move_note`] puts a note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// Last sub-page of this note (`None` = last top-level note).
+    Inside(Option<NoteId>),
+    /// Sibling just before this note.
+    Before(NoteId),
+    /// Sibling just after this note.
+    After(NoteId),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,22 +69,6 @@ impl Note {
         } else {
             title
         }
-    }
-
-    /// First prose line of the content (code blocks skipped), for the list preview.
-    pub fn snippet(&self) -> String {
-        let mut in_code = false;
-        self.split()
-            .content
-            .lines()
-            .filter(|l| {
-                let fence = l.trim_start().starts_with("```");
-                in_code ^= fence;
-                !fence && !in_code && !l.trim_start().starts_with("![")
-            })
-            .map(plain)
-            .find(|l| !l.is_empty())
-            .unwrap_or_default()
     }
 
     /// Text or a property value contains `query` (case-insensitive).
@@ -198,7 +197,108 @@ impl NoteStore {
         self.data.notes.iter().find(|n| n.id == id)
     }
 
-    pub fn create(&mut self, cx: &mut Context<Self>) -> NoteId {
+    /// Parent as shown: a parent that no longer exists counts as top level.
+    fn parent_of(&self, note: &Note) -> Option<NoteId> {
+        note.parent.filter(|p| self.note(*p).is_some())
+    }
+
+    /// Sub-pages of `parent` (`None` = top-level notes), in order.
+    pub fn children(&self, parent: Option<NoteId>) -> Vec<Note> {
+        self.data
+            .notes
+            .iter()
+            .filter(|n| self.parent_of(n) == parent)
+            .cloned()
+            .collect()
+    }
+
+    pub fn has_children(&self, id: NoteId) -> bool {
+        self.data.notes.iter().any(|n| n.parent == Some(id))
+    }
+
+    /// The notes above `id`, top level first (not including `id`).
+    pub fn ancestors(&self, id: NoteId) -> Vec<Note> {
+        let mut out = Vec::new();
+        let mut current = self.note(id).and_then(|n| self.parent_of(n));
+        while let Some(pid) = current {
+            let Some(parent) = self.note(pid) else { break };
+            if out.iter().any(|n: &Note| n.id == pid) {
+                break;
+            }
+            out.push(parent.clone());
+            current = self.parent_of(parent);
+        }
+        out.reverse();
+        out
+    }
+
+    /// `id` and everything nested under it.
+    pub fn subtree(&self, id: NoteId) -> Vec<NoteId> {
+        let mut out = vec![id];
+        let mut ix = 0;
+        while ix < out.len() {
+            let current = out[ix];
+            let found: Vec<NoteId> = self
+                .data
+                .notes
+                .iter()
+                .filter(|n| n.parent == Some(current) && !out.contains(&n.id))
+                .map(|n| n.id)
+                .collect();
+            out.extend(found);
+            ix += 1;
+        }
+        out
+    }
+
+    /// Moves `id` (with its sub-pages). Refused when it would nest a note inside itself.
+    pub fn move_note(&mut self, id: NoteId, to: Placement, cx: &mut Context<Self>) -> bool {
+        let moved = self.place(id, to);
+        if moved {
+            self.commit(cx);
+        }
+        moved
+    }
+
+    fn place(&mut self, id: NoteId, to: Placement) -> bool {
+        let (parent, anchor) = match to {
+            Placement::Inside(parent) => (parent, None),
+            Placement::Before(other) | Placement::After(other) => {
+                let Some(note) = self.note(other) else {
+                    return false;
+                };
+                (self.parent_of(note), Some(other))
+            }
+        };
+        if anchor == Some(id) || parent.is_some_and(|p| self.subtree(id).contains(&p)) {
+            return false;
+        }
+        let Some(from) = self.data.notes.iter().position(|n| n.id == id) else {
+            return false;
+        };
+        let mut note = self.data.notes.remove(from);
+        note.parent = parent;
+        let at = match to {
+            Placement::Inside(_) => self.data.notes.len(),
+            Placement::Before(other) | Placement::After(other) => {
+                let ix = self
+                    .data
+                    .notes
+                    .iter()
+                    .position(|n| n.id == other)
+                    .unwrap_or(self.data.notes.len());
+                if matches!(to, Placement::After(_)) {
+                    ix + 1
+                } else {
+                    ix
+                }
+            }
+        };
+        self.data.notes.insert(at, note);
+        true
+    }
+
+    pub fn create(&mut self, parent: Option<NoteId>, cx: &mut Context<Self>) -> NoteId {
         self.data.next_id = self.data.next_id.max(1);
         let id = self.data.next_id;
         self.data.next_id += 1;
@@ -210,6 +310,7 @@ impl NoteStore {
             text: String::new(),
             tags: Vec::new(),
             props: Vec::new(),
+            parent: parent.filter(|p| self.note(*p).is_some()),
         });
         self.commit(cx);
         id
@@ -301,12 +402,16 @@ impl NoteStore {
         }
     }
 
+    /// Deletes the note and its sub-pages.
     pub fn delete(&mut self, id: NoteId, cx: &mut Context<Self>) {
-        self.data.notes.retain(|n| n.id != id);
-        if let Err(err) = storage::save_text(&Note::file(id), "")
-            .and_then(|()| storage::remove_dir(&format!("notes/{id}")))
-        {
-            self.save_error = Some(format!("Couldn't delete note: {err:#}").into());
+        let doomed = self.subtree(id);
+        self.data.notes.retain(|n| !doomed.contains(&n.id));
+        for id in doomed {
+            if let Err(err) = storage::save_text(&Note::file(id), "")
+                .and_then(|()| storage::remove_dir(&format!("notes/{id}")))
+            {
+                self.save_error = Some(format!("Couldn't delete note: {err:#}").into());
+            }
         }
         self.commit(cx);
     }
@@ -348,20 +453,88 @@ mod tests {
             text: text.into(),
             tags: Vec::new(),
             props: Vec::new(),
+            parent: None,
         }
     }
 
+    fn store(parents: &[(NoteId, Option<NoteId>)]) -> NoteStore {
+        let notes = parents
+            .iter()
+            .map(|&(id, parent)| Note {
+                id,
+                parent,
+                ..note("")
+            })
+            .collect();
+        NoteStore {
+            data: NoteData {
+                version: DATA_VERSION,
+                next_id: 10,
+                notes,
+            },
+            save_error: None,
+        }
+    }
+
+    fn ids(notes: Vec<Note>) -> Vec<NoteId> {
+        notes.into_iter().map(|n| n.id).collect()
+    }
+
     #[test]
-    fn title_and_snippet_skip_markdown() {
+    fn tree_queries() {
+        // 1 ─ 2 ─ 3, 4 at the top, 5's parent is gone.
+        let s = store(&[
+            (1, None),
+            (2, Some(1)),
+            (3, Some(2)),
+            (4, None),
+            (5, Some(99)),
+        ]);
+        assert_eq!(ids(s.children(None)), vec![1, 4, 5]);
+        assert_eq!(ids(s.children(Some(1))), vec![2]);
+        assert_eq!(ids(s.ancestors(3)), vec![1, 2]);
+        assert!(s.ancestors(5).is_empty());
+        assert_eq!(s.subtree(1), vec![1, 2, 3]);
+        assert!(s.has_children(2) && !s.has_children(3));
+    }
+
+    #[test]
+    fn moving_keeps_the_tree_valid() {
+        let mut s = store(&[(1, None), (2, Some(1)), (3, Some(2)), (4, None)]);
+        // Never into itself or its own sub-pages.
+        assert!(!s.place(1, Placement::Inside(Some(3))));
+        assert!(!s.place(1, Placement::Inside(Some(1))));
+        assert!(!s.place(1, Placement::Before(1)));
+        assert!(!s.place(2, Placement::Before(3)));
+        // Into another note, carrying its sub-pages.
+        assert!(s.place(2, Placement::Inside(Some(4))));
+        assert_eq!(ids(s.children(Some(4))), vec![2]);
+        assert_eq!(ids(s.children(Some(2))), vec![3]);
+        // Reorder among siblings, and out to the top level.
+        assert!(s.place(4, Placement::Before(1)));
+        assert_eq!(ids(s.children(None)), vec![4, 1]);
+        assert!(s.place(3, Placement::After(4)));
+        assert_eq!(ids(s.children(None)), vec![4, 3, 1]);
+        assert!(s.place(3, Placement::Inside(None)));
+        assert_eq!(ids(s.children(None)), vec![4, 1, 3]);
+    }
+
+    #[test]
+    fn old_index_without_parent_loads() {
+        let data: NoteData = serde_json::from_str(
+            r#"{"version":1,"next_id":2,"notes":[{"id":1,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(data.notes[0].parent, None);
+        assert!(!serde_json::to_string(&data).unwrap().contains("parent"));
+    }
+
+    #[test]
+    fn title_skips_markdown() {
         let n = note("\n# Standup **notes**\n\n- [ ] ping `SRE`\n");
         assert_eq!(n.title(), "Standup notes");
-        assert_eq!(n.snippet(), "ping SRE");
         assert_eq!(note("").title(), "Untitled");
         assert_eq!(note("> - quoted").title(), "quoted");
-        assert_eq!(
-            note("# T\n```mermaid\nflowchart LR\n```\nafter").snippet(),
-            "after"
-        );
     }
 
     #[test]

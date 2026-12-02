@@ -23,8 +23,8 @@ Tick the checkbox to complete (row slides out, a toast cheers you on); Done grou
 
 Tabs: **To do**, **Follow up** (tasks waiting on someone; set via the status menu,
 longest-waiting first, row shows how long; tasks added on this tab start there), **Done**.
-The hero card above shows today's progress ring, your streak (consecutive days with a
-completion) and the last 7 days.
+The header line shows how many of today's tasks are done (with a progress bar) and how many
+are urgent.
 
 List rows show the due date and badges read from the notes: checklist progress (`2/5`), links
 (label or count) and a notes icon; more than two categories collapse into `+n`.
@@ -53,5 +53,5 @@ Links typed in quick add land in the notes too.
 
 Pomodoro timer: pick 15/25/45/60 min, Start (⌘⇧F from anywhere). Finished focus sessions are
 logged and followed by a 5-min break (15 min every 4th). A chime plays at the end of each phase.
-The sidebar shows the countdown while a session is active. "Up next" = your top open task;
+Focus sits at the bottom of the sidebar, which shows the countdown while a session is active. "Up next" = your top open task;
 clicking it opens the same task panel.

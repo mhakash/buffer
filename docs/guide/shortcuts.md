@@ -5,7 +5,9 @@
 | Keys | Action |
 |---|---|
 | ⌘N / ⌘⇧N | New task (focus composer) / new note |
-| ⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘, | Tasks / Focus / Notes / Blocks / Settings |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘, | Tasks / Notes / Blocks / Focus / Settings |
+| ⌘P | Search notes (sidebar search field) |
+| ⌘\ | Hide/show the sidebar (also the button left of the title bar) |
 | ⌘⇧F | Start/pause focus timer |
 | Enter / Esc | Add or save / cancel edit |
 | ⌘⇧T | Toggle light/dark |

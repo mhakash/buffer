@@ -3,7 +3,7 @@
 ## Workspaces
 
 A workspace is a root folder holding all content (tasks, notes, focus history, images). Switch
-with the brand block at the top of the sidebar (click → pick one, **New workspace…**, **Open
+with the workspace name at the top of the sidebar (click → pick one, **New workspace…**, **Open
 folder…**) or in Settings → Workspaces (click a row to switch; edit the active one's name in
 place; hover a row to reveal it in Finder or remove it from the list — its files stay on disk).
 Switching reloads every page; a running focus timer is dropped.
@@ -18,8 +18,7 @@ Switching reloads every page; a running focus timer is dropped.
 no `path` = the app dir; `blocks_trusted` (omitted = false) lets custom blocks run their scripts.
 A missing file means just the default workspace.
 
-App-level `settings.json` = theme, your name (greeting), ambient motion on/off, detail-panel
-width.
+App-level `settings.json` = theme, ambient motion on/off, detail-panel width, sidebar hidden.
 
 ## Files in a workspace root
 
@@ -31,7 +30,7 @@ Settings → Data → Show in Finder opens the active one.
 | `tasks/<id>/task.json` | Reserved for task details (empty since 0.27; subtasks, links and log live in `notes.md`) |
 | `tasks/<id>/notes.md` | That task's notes (plain Markdown; edit it in any editor while the app is closed) |
 | `tasks/<id>/files/` | Files uploaded to that task's notes or made in them |
-| `notes.json` | Notes index: ids, created/edited times, tags, properties |
+| `notes.json` | Notes index, in sidebar order: ids, created/edited times, tags, properties, `parent` (sub-pages; omitted at top level) |
 | `notes/<id>.md` | One standalone note (plain Markdown) |
 | `notes/<id>/` | Files uploaded to that note or made in it (linked from its content) |
 | `focus.json` | Focus length + log of finished focus sessions |
