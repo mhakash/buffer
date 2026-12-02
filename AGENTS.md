@@ -1,6 +1,6 @@
 # AGENTS.md — Buffer
 
-Personal macOS desktop app (Rust + [GPUI Kit](https://gpui-kit.com) `=0.9.1`, which re-exports its pinned GPUI fork `gpui-pre 0.3.12`). User-facing features, shortcuts, data files → [docs/guide/](docs/guide/) (index and doc rules: [docs/README.md](docs/README.md)). This file: how to change the code safely.
+Personal macOS desktop app (Rust + [GPUI Kit](https://gpui-kit.com) `=0.12.0`, which re-exports its pinned GPUI fork `gpui-pre 0.3.15`). User-facing features, shortcuts, data files → [docs/guide/](docs/guide/) (index and doc rules: [docs/README.md](docs/README.md)). This file: how to change the code safely.
 
 ## Commands
 
@@ -29,13 +29,14 @@ Module map, state/theme/style/motion conventions and persistence rules → [docs
 
 - Never touch the user's real data dir in tests or manual checks — always set `BUFFER_DATA_DIR`.
 
-## GPUI (gpui-pre 0.3.12) / kit gotchas
+## GPUI (gpui-pre 0.3.15) / kit gotchas
 
-API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.12,gpui-base-0.9.1,gpui-component-0.9.1}/src`. Online docs track newer versions — verify there before using.
+API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,gpui-component-0.12.0}/src`. Online docs track newer versions — verify there before using.
 
 | Gotcha | Fix |
 |---|---|
-| Upgrading gpui-kit | bumps the pinned GPUI too; expect API breaks, do it as its own change |
+| Upgrading gpui-kit | bumps the pinned GPUI too; expect API breaks, do it as its own change. Rust 1.100.1 is pinned in `rust-toolchain.toml` (`str::trim_prefix`). Keep default features: `gpui-pre` is one of them |
+| Date picker | kit dates are `jiff::civil`. Task due dates stay `chrono::NaiveDate`; convert in `pages/task_detail.rs` (`picker_date`, `naive_date`) |
 | `KeyBinding::new("secondary-…")` panics at startup | use `actions::bind` (`KeyBinding::load` resolves `secondary` per OS) |
 | Focus during window construction is dropped | `cx.defer_in(window, …)` (see `Workspace::new`) |
 | `FocusHandle::focus` / `InputState::set_value` need `window, cx` | thread `window` through; subscribe with `subscribe_in` |
@@ -56,7 +57,7 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.12,gpui-base-0.9.1,g
 | Caret at a click on text that becomes an input | after it lays out (`text_bounds()` changed; retry `on_next_frame`), `window.dispatch_event` a MouseDown/Up clamped into it (`editor::replay_click`) |
 | Hover-only row actions | parent `.group(name)`, child `.opacity(0.).group_hover(name, \|s\| s.opacity(1.))`; group name unique per row |
 | Element IDs | tuple form `("prefix", u64)`; keep prefixes unique per view |
-| Mermaid look | `merman` (Mermaid.js port, as in Zed); config from the app theme in `diagram_config`, one brand color per node in `accent_nodes`, root size + rounded boxes in `polish_svg`; labels measured with GPUI's text system in `DIAGRAM_FONT` (usvg can't see the system font). usvg rejects a duplicate attribute and then draws nothing: check a blank diagram with resvg 0.46 |
+| Mermaid look | `merman` (Mermaid.js port, as in Zed); config from the app theme in `diagram_config`, one brand color per node in `accent_nodes`, root size + rounded boxes in `polish_svg`; labels measured with GPUI's text system in `DIAGRAM_FONT` (usvg can't see the system font). usvg rejects a duplicate attribute and then draws nothing: check a blank diagram with resvg 0.49 (what gpui-pre 0.3.15 links) |
 | Box with `w_full` + `max_w` + `aspect_ratio` is far too tall | Taffy takes height from the unclamped width; also set `max_h` (see Mermaid in `components/markdown.rs`) |
 | SVG `img` shown larger than natural size is blurry (rasterized at natural × 2) | re-emit the SVG with scaled `width`/`height` (`scale_svg`) |
 | Synthetic Esc (CGEvent) ignored in UI checks | macOS routes Esc through the input context; set the event's unicode string to `\u{1b}` |

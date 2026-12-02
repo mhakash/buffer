@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Datelike, Local, Utc};
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Theme,
     button::{Button, ButtonRounded, ButtonVariants},
@@ -123,7 +123,7 @@ impl TaskDetail {
                 let (DatePickerEvent::Change(value), Some(id)) = (event, this.task) else {
                     return;
                 };
-                let date = value.start().map(|d| d.date());
+                let date = value.date().start().and_then(naive_date);
                 this.store
                     .update(cx, |store, cx| store.set_due(id, date, cx));
             }),
@@ -162,9 +162,8 @@ impl TaskDetail {
             .update(cx, |b, cx| b.load(&task.notes, TaskStore::task_dir(id), cx));
         self.title
             .update(cx, |i, cx| i.set_value(task.title, window, cx));
-        self.due.update(cx, |d, cx| {
-            d.set_date(task.due.map_or(Date::Single(None), Date::from), window, cx)
-        });
+        self.due
+            .update(cx, |d, cx| d.set_date(picker_date(task.due), window, cx));
         cx.notify();
     }
 
@@ -667,6 +666,21 @@ fn select_pill(id: &'static str, label: &'static str, color: Hsla) -> Button {
                         .text_color(color.opacity(0.7)),
                 ),
         )
+}
+
+/// The kit calendar is `jiff`; stored due dates stay `chrono::NaiveDate`.
+fn picker_date(due: Option<chrono::NaiveDate>) -> Date {
+    Date::Single(due.and_then(|date| {
+        jiff::civil::Date::new(date.year() as i16, date.month() as i8, date.day() as i8).ok()
+    }))
+}
+
+fn naive_date(date: jiff::civil::Date) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::from_ymd_opt(
+        i32::from(date.year()),
+        date.month() as u32,
+        date.day() as u32,
+    )
 }
 
 pub fn when(ts: DateTime<Utc>) -> String {

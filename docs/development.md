@@ -14,6 +14,9 @@
 macOS needs only the Xcode Command Line Tools: gpui-kit enables GPUI's `runtime_shaders`, which
 compiles Metal shaders at startup instead of requiring the full Xcode `metal` compiler.
 
+Rust 1.100.1 is pinned in `rust-toolchain.toml`. gpui-kit 0.12 uses `str::trim_prefix`, stable
+since Rust 1.100. That pin is honored by rustup's `cargo` (`~/.cargo/bin` ahead of Homebrew).
+
 ## Installing
 
 `make install` always installs to `~/Applications` (no admin needed) and removes any old

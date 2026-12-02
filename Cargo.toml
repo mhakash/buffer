@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.32.0"
+version = "0.32.1"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -9,9 +9,12 @@ publish = false
 # Re-exports GPUI (`gpui_kit::*`) and pins its own GPUI fork; never add `gpui` directly.
 # Upgrade deliberately: each kit release moves the pinned GPUI and may break APIs.
 # Enables `runtime_shaders`, so macOS builds need only the Xcode Command Line Tools.
-gpui-kit = "=0.9.1"
+# Needs Rust 1.100+ (`rust-toolchain.toml`): the pinned GPUI uses `str::trim_prefix`.
+gpui-kit = "=0.12.0"
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
+# The kit's date picker uses jiff. Task due dates stay `chrono::NaiveDate`; convert at the picker.
+jiff = "1"
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
