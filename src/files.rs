@@ -266,7 +266,8 @@ pub fn local_links(markdown: &str) -> Vec<LocalLink> {
             in_fence = !in_fence;
             continue;
         }
-        if in_fence {
+        // A sub-page block links a note, not a file.
+        if in_fence || crate::editor::model::page_link(line).is_some() {
             continue;
         }
         let mut rest = line;
@@ -386,7 +387,7 @@ mod tests {
         );
         assert_eq!(markdown_link("a.PNG", "1/a.PNG"), "![a.PNG](<1/a.PNG>)");
         let md = "See [spec](<3/my spec.pdf>) and [site](https://x.io), ![](a%20b.png)\n\
-                  ```\n[not](this.txt)\n```\n[again](<3/my spec.pdf>) [abs](/tmp/x.log) [top](#h)";
+                  ```\n[not](this.txt)\n```\n[Sub-page](12.md)\n[again](<3/my spec.pdf>) [abs](/tmp/x.log) [top](#h)";
         let links = local_links(md);
         let targets: Vec<_> = links.iter().map(|l| l.target.as_str()).collect();
         assert_eq!(targets, ["3/my spec.pdf", "a b.png", "/tmp/x.log"]);

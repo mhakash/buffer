@@ -30,7 +30,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Notion-style block editor over plain Markdown: edit in place, drag blocks, slash menu, tables
 - Mermaid diagrams, images, YAML properties and a heading outline
 - Files live in the content: upload, link or create text files, or drop them from Finder
-- Notes and sub-pages as a tree in the sidebar: drag to reorder or nest, breadcrumb above each note
+- Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
 - Search across content and properties (⌘P); tags shared with tasks
 
 **Custom blocks**

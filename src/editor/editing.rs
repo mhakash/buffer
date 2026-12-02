@@ -209,6 +209,14 @@ impl BlockEditor {
                 self.doc.blocks.remove(ix - 1);
                 self.active = Some(ix - 1);
             }
+            // A sub-page is never removed by Backspace: an empty line goes, the page is selected.
+            Kind::Page(_) => {
+                if text.is_empty() {
+                    self.doc.blocks.remove(ix);
+                }
+                self.active = None;
+                self.select(Selection::one(ix - 1), window, cx);
+            }
             k if k.is_text() => {
                 let offset = prev.text.len();
                 prev.set_text(format!("{}{text}", prev.text));
@@ -277,6 +285,47 @@ impl BlockEditor {
         None
     }
 
+    /// Arrow keys arriving at block `next` from the `step` side: edit it from that end, or,
+    /// for a sub-page (no caret), select it so Enter opens it and the next arrow moves on.
+    pub(super) fn step_into(
+        &mut self,
+        next: usize,
+        step: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.doc.blocks[next].kind, Kind::Page(_)) {
+            self.select(Selection::one(next), window, cx);
+        } else {
+            let caret = if step < 0 { Caret::End } else { Caret::Start };
+            self.activate(next, caret, window, cx);
+        }
+    }
+
+    /// A single selected sub-page and an arrow: on to the neighbouring block, as if the caret
+    /// had passed through the page. False when that doesn't apply.
+    pub(super) fn step_from_page(
+        &mut self,
+        step: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(sel) = self.selection else {
+            return false;
+        };
+        let range = sel.range();
+        let on_page = range.len() == 1
+            && matches!(
+                self.doc.blocks.get(range.start).map(|b| &b.kind),
+                Some(Kind::Page(_))
+            );
+        let Some(next) = on_page.then(|| self.neighbour(range.start, step)).flatten() else {
+            return false;
+        };
+        self.step_into(next, step, window, cx);
+        true
+    }
+
     /// ↑/↓: move in the `/` menu, else to the next block from the first/last line.
     pub(super) fn edit_vertical(
         &mut self,
@@ -301,8 +350,7 @@ impl BlockEditor {
         }
         if at_edge && let Some(next) = self.neighbour(ix, step) {
             cx.stop_propagation();
-            let caret = if step < 0 { Caret::End } else { Caret::Start };
-            self.activate(next, caret, window, cx);
+            self.step_into(next, step, window, cx);
         }
     }
 
@@ -315,8 +363,7 @@ impl BlockEditor {
         cx: &mut Context<Self>,
     ) {
         if let Some(next) = self.neighbour(ix, step) {
-            let caret = if step < 0 { Caret::End } else { Caret::Start };
-            self.activate(next, caret, window, cx);
+            self.step_into(next, step, window, cx);
         }
     }
 
@@ -327,7 +374,12 @@ impl BlockEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.active else { return };
+        let Some(ix) = self.active else {
+            if self.step_from_page(step, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        };
         if self.slash.is_some() {
             return;
         }
@@ -344,8 +396,7 @@ impl BlockEditor {
         }
         if at_edge && let Some(next) = self.neighbour(ix, step) {
             cx.stop_propagation();
-            let caret = if step < 0 { Caret::End } else { Caret::Start };
-            self.activate(next, caret, window, cx);
+            self.step_into(next, step, window, cx);
         }
     }
 

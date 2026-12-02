@@ -1,8 +1,8 @@
 //! Standalone Markdown notes, Notion-style: the open note as a document filling the content
 //! area (the note tree lives in the sidebar, `note_tree.rs`). The title is always editable; the
 //! body is a Notion-style block editor (`editor`), or its Markdown source. Files are links in
-//! the content (`/file`, drag and drop); the ones it references are listed at the end, after
-//! the note's sub-pages.
+//! the content (`/file`, drag and drop); the ones it references are listed at the end.
+//! Sub-pages are page blocks in the body (`/page`); clicking one opens it.
 
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Size, Theme,
@@ -13,8 +13,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, FocusHandle, FontWeight, SharedString, Subscription,
-    Window, assets::IconName, div, prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, SharedString,
+    Subscription, Window, assets::IconName, div, prelude::*, px, rgb,
 };
 
 use super::task_detail::when;
@@ -24,7 +24,7 @@ use crate::{
         property_row,
     },
     editor::{BlockEditor, BlockEditorEvent},
-    notes::{Note, NoteId, NoteStore},
+    notes::{Note, NoteId, NoteStore, split},
     tasks::{TaskStore, is_url},
 };
 
@@ -54,6 +54,9 @@ pub struct NotesPage {
     drag_scroll: DragScroll,
     /// Heading outline at the document's top right.
     outline: Outline,
+    /// The open note's text as this page last loaded or saved it; the store changing it
+    /// otherwise (a sub-page moved in the sidebar, renamed) reloads the editor.
+    known_text: String,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -69,11 +72,16 @@ impl NotesPage {
                 .auto_grow(12, 5000)
                 .placeholder("Write in Markdown: # headings, - [ ] checklists, `code`, links…")
         });
-        let blocks = cx.new(|cx| BlockEditor::new(window, cx));
+        let blocks = cx.new(|cx| {
+            let mut editor = BlockEditor::new(window, cx);
+            editor.set_pages(true);
+            editor
+        });
         let subscriptions = vec![
             // Keep a selection whenever there's a note (first launch, after a delete).
             cx.observe_in(&store, window, |this, _, window, cx| {
                 this.ensure_selection(window, cx);
+                this.reload_if_changed(cx);
                 cx.notify();
             }),
             cx.subscribe_in(
@@ -82,11 +90,16 @@ impl NotesPage {
                 |this, _, event: &BlockEditorEvent, window, cx| match event {
                     BlockEditorEvent::Changed(markdown) => {
                         if let Some(id) = this.selected {
-                            this.store
-                                .update(cx, |s, cx| s.set_content(id, markdown, cx));
+                            this.save_content(id, markdown, cx);
                         }
                     }
                     BlockEditorEvent::Exit => this.focus_handle.focus(window, cx),
+                    BlockEditorEvent::NewPage(block) => this.new_page(*block, window, cx),
+                    BlockEditorEvent::OpenPage(id) => {
+                        if this.store.read(cx).exists(*id) {
+                            this.select(*id, window, cx);
+                        }
+                    }
                 },
             ),
             cx.observe(&tasks, |_, _, cx| cx.notify()),
@@ -147,6 +160,7 @@ impl NotesPage {
                         InputEvent::Change => {
                             let value = input.read(cx).value();
                             this.store.update(cx, |s, cx| s.set_title(id, &value, cx));
+                            this.remember(cx);
                         }
                         InputEvent::PressEnter { .. } if this.source => {
                             this.editor.update(cx, |e, cx| e.focus(window, cx));
@@ -160,8 +174,8 @@ impl NotesPage {
             ),
             cx.subscribe_in(&editor, window, |this, input, event: &InputEvent, _, cx| {
                 if let (InputEvent::Change, Some(id), true) = (event, this.selected, this.source) {
-                    let value = input.read(cx).value();
-                    this.store.update(cx, |s, cx| s.set_content(id, &value, cx));
+                    let value = input.read(cx).value().to_string();
+                    this.save_content(id, &value, cx);
                 }
             }),
         ];
@@ -180,6 +194,7 @@ impl NotesPage {
             focus_handle: cx.focus_handle(),
             drag_scroll: DragScroll::default(),
             outline: Outline::default(),
+            known_text: String::new(),
             _subscriptions: subscriptions,
         };
         this.ensure_selection(window, cx);
@@ -203,12 +218,67 @@ impl NotesPage {
         self.selected
     }
 
-    /// New note (a sub-page of `parent`, if given), opened with the title focused.
+    /// New note (a sub-page of `parent`, if given, added at the end of it), opened with the
+    /// title focused.
     pub fn create(&mut self, parent: Option<NoteId>, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_if_empty(cx);
-        let id = self.store.update(cx, |s, cx| s.create(parent, cx));
+        let id = self.store.update(cx, |s, cx| s.create(parent, true, cx));
         self.show(id, window, cx);
         self.title.update(cx, |t, cx| t.focus(window, cx));
+    }
+
+    /// `/page` on `block`: a sub-page linked there, then opened like a new note.
+    fn new_page(&mut self, block: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parent) = self.selected else { return };
+        let id = self
+            .store
+            .update(cx, |s, cx| s.create(Some(parent), false, cx));
+        if let Some(markdown) = self
+            .blocks
+            .update(cx, |b, cx| b.set_page(block, id, "", cx))
+        {
+            self.save_content(parent, &markdown, cx);
+        }
+        self.show(id, window, cx);
+        self.title.update(cx, |t, cx| t.focus(window, cx));
+    }
+
+    fn save_content(&mut self, id: NoteId, markdown: &str, cx: &mut Context<Self>) {
+        self.store
+            .update(cx, |s, cx| s.set_content(id, markdown, cx));
+        self.remember(cx);
+    }
+
+    /// The open note's whole text (the store holds only that one).
+    fn open_text(&self, cx: &App) -> Option<String> {
+        let id = self.selected?;
+        self.store.read(cx).text(id).map(str::to_string)
+    }
+
+    /// The open note's Markdown after the title line.
+    fn open_content(&self, cx: &App) -> Option<String> {
+        self.open_text(cx).map(|t| split(&t).content.to_string())
+    }
+
+    /// The open note's text is what this page has: no reload for it.
+    fn remember(&mut self, cx: &Context<Self>) {
+        if let Some(text) = self.open_text(cx) {
+            self.known_text = text;
+        }
+    }
+
+    /// The store changed the open note behind the editor's back: show its text.
+    fn reload_if_changed(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = self.open_text(cx) else {
+            return;
+        };
+        if text == self.known_text || self.source {
+            return;
+        }
+        let content = split(&text).content.to_string();
+        self.known_text = text;
+        self.blocks
+            .update(cx, |b, cx| b.load(&content, NoteStore::dir(), cx));
     }
 
     pub fn select(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
@@ -225,17 +295,12 @@ impl NotesPage {
         self.source = false;
         self.editing_prop = None;
         self.adding_prop = false;
-        let (title, content) = self
-            .store
-            .read(cx)
-            .note(id)
-            .map(|n| {
-                let parts = n.split();
-                (parts.title.to_string(), parts.content.to_string())
-            })
-            .unwrap_or_default();
+        let text = self.store.update(cx, |s, _| s.open(id));
+        let parts = split(&text);
+        let (title, content) = (parts.title.to_string(), parts.content.to_string());
         self.title
             .update(cx, |t, cx| t.set_value(title, window, cx));
+        self.remember(cx);
         self.blocks.update(cx, |b, cx| {
             b.load(&content, NoteStore::dir(), cx);
             b.set_files(Some(NoteStore::files_subdir(id)));
@@ -245,10 +310,10 @@ impl NotesPage {
 
     fn ensure_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        if self.selected.is_some_and(|id| store.note(id).is_some()) {
+        if self.selected.is_some_and(|id| store.exists(id)) {
             return;
         }
-        match store.notes().first().map(|n| n.id) {
+        match store.recent().first().copied() {
             Some(id) => self.show(id, window, cx),
             None => {
                 self.selected = None;
@@ -259,11 +324,7 @@ impl NotesPage {
     }
 
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(content) = self
-            .selected
-            .and_then(|id| self.store.read(cx).note(id))
-            .map(|n| n.split().content.to_string())
-        else {
+        let Some(content) = self.open_content(cx) else {
             return;
         };
         // The store is the source of truth while the block editor shows.
@@ -278,11 +339,7 @@ impl NotesPage {
     /// Back from the source to the block editor.
     fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.source = false;
-        let content = self
-            .selected
-            .and_then(|id| self.store.read(cx).note(id))
-            .map(|n| n.split().content.to_string())
-            .unwrap_or_default();
+        let content = self.open_content(cx).unwrap_or_default();
         self.blocks
             .update(cx, |b, cx| b.load(&content, NoteStore::dir(), cx));
         self.focus_handle.focus(window, cx);
@@ -331,9 +388,10 @@ impl NotesPage {
         let store = self.store.read(cx);
         if let Some(id) = self.selected
             && !store.has_children(id)
-            && store.note(id).is_some_and(|n| {
-                n.text.trim().is_empty() && n.tags.is_empty() && n.props.is_empty()
-            })
+            && store.text(id).is_some_and(|t| t.trim().is_empty())
+            && store
+                .note(id)
+                .is_some_and(|n| n.tags.is_empty() && n.props.is_empty())
         {
             self.selected = None;
             self.source = false;
@@ -358,8 +416,13 @@ impl NotesPage {
             .gap_0p5()
             .text_sm()
             .text_color(theme.muted_foreground)
-            .children(ancestors.into_iter().map(|a| {
-                let id = a.id;
+            .children(ancestors.into_iter().map(|id| {
+                let title = self
+                    .store
+                    .read(cx)
+                    .note(id)
+                    .map(|n| n.title())
+                    .unwrap_or_default();
                 h_flex()
                     .min_w_0()
                     .gap_0p5()
@@ -373,7 +436,7 @@ impl NotesPage {
                             .rounded_md()
                             .cursor_pointer()
                             .hover(|s| s.bg(theme.secondary).text_color(theme.foreground))
-                            .child(a.title())
+                            .child(title)
                             .on_click(
                                 cx.listener(move |this, _, window, cx| this.select(id, window, cx)),
                             ),
@@ -648,51 +711,6 @@ impl NotesPage {
             .into_any_element()
     }
 
-    /// Links to the note's sub-pages, after the body.
-    fn render_sub_pages(
-        &self,
-        id: NoteId,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
-        let children = self.store.read(cx).children(Some(id));
-        if children.is_empty() {
-            return None;
-        }
-        Some(
-            v_flex()
-                .pt_2()
-                .gap_0p5()
-                .children(children.into_iter().map(|child| {
-                    let cid = child.id;
-                    h_flex()
-                        .id(("note-sub-page", cid))
-                        .h(px(30.))
-                        .px_1()
-                        .gap_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme.secondary))
-                        .child(
-                            Icon::new(IconName::FileText)
-                                .small()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .border_b_1()
-                                .border_color(theme.border)
-                                .child(child.title()),
-                        )
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.select(cid, window, cx)),
-                        )
-                })),
-        )
-    }
-
     fn render_outline(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.source {
             return None;
@@ -761,6 +779,7 @@ impl Render for NotesPage {
         let current = self
             .selected
             .and_then(|id| self.store.read(cx).note(id).cloned());
+        let content = self.open_content(cx).unwrap_or_default();
         let error: Option<SharedString> = self.store.read(cx).save_error.clone();
 
         let document = v_flex()
@@ -807,10 +826,9 @@ impl Render for NotesPage {
                                     )
                                     .child(self.render_properties(note, &theme, cx))
                                     .child(self.render_body())
-                                    .children(self.render_sub_pages(note.id, &theme, cx))
                                     .children(file_list(
                                         "note-file",
-                                        note.split().content,
+                                        &content,
                                         &NoteStore::dir(),
                                         &theme,
                                     )),

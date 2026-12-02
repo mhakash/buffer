@@ -100,6 +100,7 @@ pub(super) fn kind_label(kind: &Kind) -> &'static str {
         Kind::Code(_) => "Code",
         Kind::Table => "Table",
         Kind::Divider | Kind::Raw => "Markdown",
+        Kind::Page(_) => "Page",
     }
 }
 
@@ -119,11 +120,25 @@ struct SlashItem {
     custom: bool,
     /// A file item: runs instead of converting the block.
     file: Option<FileAction>,
+    /// `/page`: the host makes a sub-page and links it here.
+    page: bool,
 }
 
 /// Rows of the `/` menu matching `query`: built-in types first, then file items (`files`:
 /// the host stores files; linking works anywhere), then custom blocks.
-fn slash_items(query: &str, files: bool, cx: &App) -> Vec<SlashItem> {
+fn slash_items(query: &str, files: bool, pages: bool, cx: &App) -> Vec<SlashItem> {
+    let page = ["page subpage sub-page document nested child note"]
+        .into_iter()
+        .filter(|keywords| pages && keywords.contains(query))
+        .map(|_| SlashItem {
+            label: "Page".into(),
+            icon: Icon::new(IconName::FileText),
+            kind: Kind::Paragraph,
+            text: String::new(),
+            custom: false,
+            file: None,
+            page: true,
+        });
     let builtin = block_types()
         .into_iter()
         .filter(|i| i.label.to_lowercase().contains(query) || i.keywords.contains(query))
@@ -138,6 +153,7 @@ fn slash_items(query: &str, files: bool, cx: &App) -> Vec<SlashItem> {
             kind: i.kind,
             custom: false,
             file: None,
+            page: false,
         });
     // A work-log line: a bullet starting with the current time.
     let log = ["log entry worklog timestamp now journal progress"]
@@ -150,8 +166,9 @@ fn slash_items(query: &str, files: bool, cx: &App) -> Vec<SlashItem> {
             text: crate::tasks::log_stamp(chrono::Utc::now()),
             custom: false,
             file: None,
+            page: false,
         });
-    let builtin = builtin.chain(log);
+    let builtin = page.chain(builtin).chain(log);
     let file = file_items()
         .into_iter()
         .filter(|(action, ..)| files || *action == FileAction::Link)
@@ -165,6 +182,7 @@ fn slash_items(query: &str, files: bool, cx: &App) -> Vec<SlashItem> {
             text: String::new(),
             custom: false,
             file: Some(action),
+            page: false,
         });
     let custom = blocks::types(cx)
         .iter()
@@ -176,6 +194,7 @@ fn slash_items(query: &str, files: bool, cx: &App) -> Vec<SlashItem> {
             text: t.starter(),
             custom: true,
             file: None,
+            page: false,
         });
     builtin.chain(file).chain(custom).collect()
 }
@@ -186,7 +205,7 @@ impl BlockEditor {
     }
 
     fn slash_items(&self, cx: &Context<Self>) -> Vec<SlashItem> {
-        slash_items(&self.slash_query(cx), self.files.is_some(), cx)
+        slash_items(&self.slash_query(cx), self.files.is_some(), self.pages, cx)
     }
 
     /// After the active block's text changed: a new `/query` opens the menu. Text put back by
@@ -309,6 +328,12 @@ impl BlockEditor {
             return;
         };
         self.slash = None;
+        if item.page {
+            let id = self.doc.blocks[ix].id;
+            self.deactivate(cx);
+            cx.emit(super::BlockEditorEvent::NewPage(id));
+            return;
+        }
         match item.file {
             Some(action) => self.file_action(ix, action, window, cx),
             None => {

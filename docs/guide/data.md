@@ -30,8 +30,8 @@ Settings → Data → Show in Finder opens the active one.
 | `tasks/<id>/task.json` | Reserved for task details (empty since 0.27; subtasks, links and log live in `notes.md`) |
 | `tasks/<id>/notes.md` | That task's notes (plain Markdown; edit it in any editor while the app is closed) |
 | `tasks/<id>/files/` | Files uploaded to that task's notes or made in them |
-| `notes.json` | Notes index, in sidebar order: ids, created/edited times, tags, properties, `parent` (sub-pages; omitted at top level) |
-| `notes/<id>.md` | One standalone note (plain Markdown) |
+| `notes.json` | Notes index, all the sidebar needs (top-level notes in sidebar order): ids, created/edited times, `title`, tags, properties, `parent`, `children` (sub-pages in page-block order), `trashed` (page block deleted; removed on next launch). Before 0.36 it had no titles or order: the first launch reads every note once to add them |
+| `notes/<id>.md` | A note: title line, then Markdown. A line holding only `[Title](<id>.md)` is a sub-page block; sub-pages are ordered by these (sub-pages made before 0.35 get one at the end of their parent on first launch) |
 | `notes/<id>/` | Files uploaded to that note or made in it (linked from its content) |
 | `focus.json` | Focus length + log of finished focus sessions |
 | `blocks/<name>/block.json` + script | A [custom block](custom-blocks.md) type |

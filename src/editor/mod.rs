@@ -7,7 +7,7 @@
 //!
 //! | File | Concern |
 //! |---|---|
-//! | `model` | Markdown ⇄ blocks, range operations (pure, tested) |
+//! | `model` | Markdown ⇄ blocks, range operations, sub-page blocks (pure, tested) |
 //! | `history` | undo/redo snapshots |
 //! | `keymap` | actions and key bindings |
 //! | `keys` | routes key actions to editing or selection handlers |
@@ -69,6 +69,10 @@ pub enum BlockEditorEvent {
     Changed(String),
     /// Esc with nothing left to step back from: the page takes focus back.
     Exit,
+    /// `/page` on this block: the host makes the note and calls [`BlockEditor::set_page`].
+    NewPage(u64),
+    /// A page block was clicked (or Enter on it while selected): open that note.
+    OpenPage(u64),
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +120,8 @@ pub struct BlockEditor {
     compact: bool,
     /// Subfolder of `dir` that added files are copied into (`files::set_files`).
     files: Option<String>,
+    /// The host has sub-pages: `/page` is offered (notes, not task notes).
+    pages: bool,
     /// Image being resized by its edge handle.
     resize: Option<images::Resize>,
     /// Where each image was drawn last frame, by `images::key`.
@@ -176,6 +182,7 @@ impl BlockEditor {
             dir: PathBuf::new(),
             compact: false,
             files: None,
+            pages: false,
             resize: None,
             image_bounds: Rc::default(),
             dragging_image: None,
@@ -195,6 +202,30 @@ impl BlockEditor {
         self.block_menu = None;
         self.history.clear();
         cx.notify();
+    }
+
+    pub fn set_pages(&mut self, pages: bool) {
+        self.pages = pages;
+    }
+
+    /// Turns block `block` (the one `/page` was picked on) into a link to note `note`; returns
+    /// the Markdown to save. `None` if the block is gone.
+    pub fn set_page(
+        &mut self,
+        block: u64,
+        note: u64,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let ix = self.index_of(block)?;
+        self.checkpoint();
+        self.active = None;
+        self.slash = None;
+        let block = &mut self.doc.blocks[ix];
+        block.set_kind(Kind::Page(note));
+        block.set_text(title);
+        cx.notify();
+        Some(self.doc.to_markdown())
     }
 
     pub fn set_compact(&mut self, compact: bool, cx: &mut Context<Self>) {
@@ -311,7 +342,7 @@ impl BlockEditor {
             .doc
             .blocks
             .get(ix)
-            .is_none_or(|b| b.kind == Kind::Divider)
+            .is_none_or(|b| matches!(b.kind, Kind::Divider | Kind::Page(_)))
         {
             return;
         }

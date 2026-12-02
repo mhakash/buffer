@@ -101,6 +101,12 @@ impl BlockEditor {
     /// Enter: edit the block under the head of the selection.
     pub(super) fn sel_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sel) = self.selection {
+            if let Some(super::model::Kind::Page(note)) =
+                self.doc.blocks.get(sel.head).map(|b| b.kind.clone())
+            {
+                cx.emit(BlockEditorEvent::OpenPage(note));
+                return;
+            }
             self.activate(sel.head, Caret::End, window, cx);
         }
     }

@@ -21,6 +21,8 @@ pub enum Kind {
     Table,
     /// Anything else (HTML, frontmatter, malformed tables): shown rendered, edited as Markdown.
     Raw,
+    /// A sub-page: a line holding only `[Title](<note id>.md)`. The text is the title.
+    Page(u64),
 }
 
 impl Kind {
@@ -32,7 +34,7 @@ impl Kind {
     pub fn is_text(&self) -> bool {
         !matches!(
             self,
-            Kind::Code(_) | Kind::Divider | Kind::Table | Kind::Raw
+            Kind::Code(_) | Kind::Divider | Kind::Table | Kind::Raw | Kind::Page(_)
         )
     }
 }
@@ -139,6 +141,7 @@ impl Block {
                 .join("\n"),
             Kind::Code(lang) => format!("```{lang}\n{}\n```", self.text),
             Kind::Divider => "---".into(),
+            Kind::Page(id) => page_markdown(*id, &self.text),
         }
     }
 
@@ -213,6 +216,85 @@ impl Doc {
         }
         out
     }
+}
+
+/// Sub-page blocks, for the notes store (which keeps them in step with the notes they link).
+impl Doc {
+    /// Linked note ids, in order.
+    pub fn page_ids(&self) -> Vec<u64> {
+        self.blocks
+            .iter()
+            .filter_map(|b| match b.kind {
+                Kind::Page(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn page_index(&self, id: u64) -> Option<usize> {
+        self.blocks.iter().position(|b| b.kind == Kind::Page(id))
+    }
+
+    /// Removes every block linking `id`; false when there was none.
+    pub fn remove_page(&mut self, id: u64) -> bool {
+        let before = self.blocks.len();
+        self.blocks.retain(|b| b.kind != Kind::Page(id));
+        let removed = self.blocks.len() != before;
+        if removed {
+            self.tidy();
+        }
+        removed
+    }
+
+    /// A page block for `id` at block index `at` (clamped).
+    pub fn insert_page(&mut self, at: usize, id: u64, title: &str) {
+        let block = self.block(Kind::Page(id), title);
+        let at = at.min(self.blocks.len());
+        self.blocks.insert(at, block);
+        self.tidy();
+    }
+
+    /// Renames every block linking `id`; false when nothing changed.
+    pub fn retitle_page(&mut self, id: u64, title: &str) -> bool {
+        let mut changed = false;
+        for block in &mut self.blocks {
+            if block.kind == Kind::Page(id) && block.text != title {
+                block.set_text(title);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+/// `[Title](<id>.md)`, brackets in the title escaped.
+pub fn page_markdown(id: u64, title: &str) -> String {
+    let title = title
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]")
+        .replace('\n', " ");
+    format!("[{title}]({id}.md)")
+}
+
+/// A line that is only a link to `<id>.md`: (id, title).
+pub fn page_link(line: &str) -> Option<(u64, String)> {
+    let line = line.trim();
+    let rest = line.strip_prefix('[')?.strip_suffix(".md)")?;
+    let (title, id) = rest.rsplit_once("](")?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = title.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(chars.next()?),
+            '[' | ']' => return None,
+            c => out.push(c),
+        }
+    }
+    Some((id.parse().ok()?, out))
 }
 
 /// Range operations used by selection, clipboard and drag.
@@ -405,7 +487,10 @@ pub fn parse(text: &str) -> Doc {
             while i < lines.len() && !lines[i].trim().is_empty() && !starts_block(lines[i]) {
                 i += 1;
             }
-            (Kind::Paragraph, 0, lines[start..i].join("\n"))
+            match page_link(line).filter(|_| i == start + 1) {
+                Some((id, title)) => (Kind::Page(id), 0, title),
+                None => (Kind::Paragraph, 0, lines[start..i].join("\n")),
+            }
         };
         let mut block = doc.block(kind, body);
         block.indent = indent;
@@ -693,6 +778,44 @@ pub fn toggle_mark(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_blocks_round_trip() {
+        let md = "Intro\n\n[Budget \\[2026\\]](6.md)\n\n[](7.md)\n\nSee [Budget](6.md) here";
+        let mut doc = parse(md);
+        let kinds: Vec<_> = doc.blocks.iter().map(|b| b.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Kind::Paragraph,
+                Kind::Page(6),
+                Kind::Page(7),
+                Kind::Paragraph
+            ]
+        );
+        assert_eq!(doc.blocks[1].text, "Budget [2026]");
+        assert_eq!(doc.to_markdown(), md);
+        assert_eq!(doc.page_ids(), vec![6, 7]);
+        // Escaped titles write and read back the same.
+        for title in ["a](b", "x\\y", "[z]"] {
+            assert_eq!(
+                page_link(&page_markdown(3, title)),
+                Some((3, title.to_string()))
+            );
+        }
+        assert_eq!(page_link("[a](notes.md)"), None);
+        assert_eq!(page_link("[a](5.md) more"), None);
+
+        assert!(doc.retitle_page(6, "Budget"));
+        assert!(!doc.retitle_page(6, "Budget"));
+        doc.insert_page(1, 8, "New");
+        assert_eq!(doc.page_ids(), vec![8, 6, 7]);
+        assert!(doc.remove_page(6) && !doc.remove_page(6));
+        assert_eq!(
+            doc.to_markdown(),
+            "Intro\n\n[New](8.md)\n\n[](7.md)\n\nSee [Budget](6.md) here"
+        );
+    }
 
     const SAMPLE: &str = "Intro line\nstill intro\n\n## Section\n\n- one\n- two\n  - nested\n* star\n\n1. first\n2) second\n\n- [ ] todo\n- [x] done\n\n> quote\n> more\n\n```rust\nfn main() {}\n\n```\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n![img](a.png)\n";
 

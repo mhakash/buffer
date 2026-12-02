@@ -11,15 +11,26 @@ confirmation).
 
 ## Sub-pages and the sidebar
 
-Notes nest: a note with sub-pages shows a chevron (click to expand). The breadcrumb above a note
-links its parents; its sub-pages are listed at the end of the document.
+Like Notion, a sub-page is a block in its parent: `/page` turns the line into a new sub-page and
+opens it with the title focused. The block shows the page's title (kept up to date when you
+rename it); click it, or select it and press Enter, to open it. Arrow keys stop on a page
+block (it highlights) and move on with the next press. Move page blocks like any block
+(drag the handle, ⌘⇧↑↓) and the sidebar follows: sub-pages are listed in the order of their
+blocks. The breadcrumb above a note links its parents. In the sidebar a note with sub-pages shows
+a chevron (click to expand).
 
 | Action | How |
 |---|---|
-| New note / sub-page | **+** on the Notes header / **+** on a row (hover) |
-| Reorder or nest | Drag a row: top or bottom edge = before / after it, middle = inside it; onto **Notes** = top level |
+| New sub-page | `/page` in the parent, or **+** on its row in the sidebar (hover; adds the block at the end) |
+| New top-level note | **+** on the Notes header (hover), ⌘⇧N |
+| Reorder or nest | Drag a row: top or bottom of a row = before / after it (a line shows where), middle = inside it (the row lights up; a closed one opens if you hold); below the rows or onto **Notes** = top level. The page blocks move with it |
+| Move into another page | Cut the page block and paste it into the other page |
 | Row menu | **⋯** (hover): Add sub-page, Move to top level, Delete (deletes its sub-pages too, with confirmation) |
-| Search | **Search notes** at the top of the section (⌘P): filters content and property values, newest edit first; Enter opens the first match, Esc clears |
+
+Deleting a page block deletes the page and its sub-pages, like Notion: they leave the sidebar at
+once. ⌘Z (or pasting the block back) restores them until Buffer quits; they're removed for good
+the next time it starts. The **⋯** menu and the trash button delete with a confirmation instead.
+| Search | **Search notes** at the top of the section (⌘P): filters titles, property values and note text (read from the files in the background), newest edit first; Enter opens the first match, Esc clears |
 
 Properties under the title: Created, Edited, Tags (the task categories; + toggles), and any
 number of your own text properties ("Add a property" → name, Enter → value). Click a value to

@@ -58,6 +58,7 @@ fn space_above(kind: &Kind, first: bool, compact: bool) -> f32 {
         Kind::Heading(2) => 14.,
         Kind::Heading(_) => 10.,
         Kind::Code(_) | Kind::Raw | Kind::Divider | Kind::Table => 6.,
+        Kind::Page(_) => 2.,
         _ => 1.,
     };
     if compact {
@@ -125,6 +126,34 @@ impl BlockEditor {
                 .h(px(25.))
                 .items_center()
                 .child(div().flex_1().h(px(1.)).bg(theme.border))
+        } else if let Kind::Page(_) = kind {
+            let title = block.text.trim();
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .h(px(line_h + 4.))
+                .px_1()
+                .gap_2()
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.secondary))
+                .child(
+                    Icon::new(IconName::FileText)
+                        .small()
+                        .flex_none()
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .when(title.is_empty(), |d| {
+                            d.text_color(theme.muted_foreground).child("Untitled")
+                        })
+                        .when(!title.is_empty(), |d| d.child(title.to_string())),
+                )
         } else {
             h_flex()
                 .flex_1()
@@ -163,9 +192,12 @@ impl BlockEditor {
                         {
                             return;
                         }
-                        if let Some(ix) = this.index_of(id) {
-                            this.click_block(ix, event.position(), window, cx);
+                        let Some(ix) = this.index_of(id) else { return };
+                        if let Kind::Page(note) = this.doc.blocks[ix].kind {
+                            cx.emit(super::BlockEditorEvent::OpenPage(note));
+                            return;
                         }
+                        this.click_block(ix, event.position(), window, cx);
                     }))
                 },
             )
