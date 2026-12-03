@@ -68,6 +68,53 @@ fn space_above(kind: &Kind, first: bool, compact: bool) -> f32 {
     }
 }
 
+/// A numbered item's label at nesting `depth`: `1` → `a` → `i`, repeating.
+fn list_number(n: usize, depth: usize) -> String {
+    match depth % 3 {
+        0 => n.to_string(),
+        1 => letters(n),
+        _ => roman(n),
+    }
+}
+
+/// 1 → a, 26 → z, 27 → aa.
+fn letters(mut n: usize) -> String {
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push(b'a' + (n % 26) as u8);
+        n /= 26;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn roman(mut n: usize) -> String {
+    const NUMERALS: [(usize, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut out = String::new();
+    for (value, numeral) in NUMERALS {
+        while n >= value {
+            out.push_str(numeral);
+            n -= value;
+        }
+    }
+    out
+}
+
 impl BlockEditor {
     pub(super) fn render_block(
         &self,
@@ -164,7 +211,7 @@ impl BlockEditor {
                         .border_l_2()
                         .border_color(Hsla::from(theme.foreground).opacity(0.7))
                 })
-                .children(self.render_marker(kind, id, number, line_h, theme, cx))
+                .children(self.render_marker(kind, id, number, block.indent, line_h, theme, cx))
                 .child(self.render_body(ix, theme, cx))
         }
         .rounded_md()
@@ -325,6 +372,7 @@ impl BlockEditor {
         kind: &Kind,
         id: u64,
         number: usize,
+        depth: usize,
         line_h: f32,
         theme: &Theme,
         cx: &Context<Self>,
@@ -337,14 +385,22 @@ impl BlockEditor {
                 .items_center()
         };
         Some(match kind {
-            Kind::Bullet => cell()
-                .justify_center()
-                .child(div().size(px(5.)).rounded_full().bg(theme.foreground))
-                .into_any_element(),
+            // Notion-style: the marker changes with depth (disc → circle → square, 1 → a → i).
+            Kind::Bullet => {
+                let dot = div().size(px(6.)).flex_none();
+                cell()
+                    .justify_center()
+                    .child(match depth % 3 {
+                        0 => dot.rounded_full().bg(theme.foreground),
+                        1 => dot.rounded_full().border_1().border_color(theme.foreground),
+                        _ => dot.size(px(5.)).bg(theme.foreground),
+                    })
+                    .into_any_element()
+            }
             Kind::Numbered => cell()
                 .justify_end()
                 .pr_1p5()
-                .child(format!("{number}."))
+                .child(format!("{}.", list_number(number, depth)))
                 .into_any_element(),
             Kind::Todo(done) => cell()
                 .child(
@@ -449,4 +505,19 @@ fn block_hint(kind: &Kind, theme: &Theme, cx: &App) -> Option<AnyElement> {
             .child(text)
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::list_number;
+
+    #[test]
+    fn numbers_change_style_with_depth() {
+        assert_eq!(list_number(3, 0), "3");
+        assert_eq!(list_number(1, 1), "a");
+        assert_eq!(list_number(27, 1), "aa");
+        assert_eq!(list_number(4, 2), "iv");
+        assert_eq!(list_number(14, 2), "xiv");
+        assert_eq!(list_number(2, 3), "2");
+    }
 }

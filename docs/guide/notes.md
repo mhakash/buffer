@@ -56,7 +56,7 @@ the file stays yours.
 | `# ` `## ` `### ` · `- ` · `1. ` · `[] ` · `> ` · ```` ``` ```` · `---` | Turn the block into heading · bullet · numbered · to-do · quote · code · divider |
 | Enter / ⇧Enter | New block (lists continue; Enter on an empty item leaves the list) / line break |
 | Backspace at start | Turn into text, then join with the block above |
-| ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks · nest / un-nest list items |
+| ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
 | ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link |
 | ⌘Enter in code | Leave the code block |
 | Esc while editing · ⇧↑/⇧↓ at a block's edge | Select the block (then ↑↓ move, ⇧↑↓ extend, Enter edits, Esc leaves) |
