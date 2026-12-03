@@ -78,6 +78,24 @@ pub struct RichTextState {
 
 impl EventEmitter<InputEvent> for RichTextState {}
 
+/// The link card asked to edit its link.
+pub struct EditLink;
+
+impl EventEmitter<EditLink> for RichTextState {}
+
+/// A link (or text to become one) to edit in the link editor.
+pub struct LinkTarget {
+    /// Source range replaced on save.
+    pub range: Range<usize>,
+    /// The label's Markdown.
+    pub label: String,
+    pub url: String,
+    /// An existing link (it can be removed).
+    pub existing: bool,
+    /// Under its start, window coordinates (last frame's layout).
+    pub at: Point<Pixels>,
+}
+
 impl Focusable for RichTextState {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -358,6 +376,111 @@ impl RichTextState {
         }
         self.reparse();
         self.inline.to_display(src)
+    }
+
+    /// What ⌘K (or the link card's edit) works on: the link holding the selection or caret
+    /// (whole, so it's replaced), else the selection (a new link labelled with it).
+    pub fn link_edit_target(&self) -> Option<LinkTarget> {
+        if self.plain {
+            return None;
+        }
+        let range = self.selected_range();
+        let link =
+            inline::link_span(&self.source, range.start).filter(|span| range.end <= span.close.end);
+        let (range, label, url, existing, at) = match link {
+            Some(span) => {
+                let url = inline::target_url(&self.source, &span);
+                // A bare URL is its own label.
+                let label = self.source[span.content()].to_string();
+                (
+                    span.open.start..span.close.end,
+                    label,
+                    url,
+                    true,
+                    span.open.end,
+                )
+            }
+            None => {
+                let label = self.source[range.clone()].to_string();
+                (range.clone(), label, String::new(), false, range.start)
+            }
+        };
+        let at = self.position_of(self.inline.to_display(at))?;
+        Some(LinkTarget {
+            range,
+            label,
+            url,
+            existing,
+            at: point(at.x, at.y + self.line_height() + px(4.)),
+        })
+    }
+
+    /// Replace source range `range` with `text` as one undoable edit; the caret goes after it.
+    pub fn replace_source(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        let range = range.start.min(self.source.len())..range.end.min(self.source.len());
+        self.record(false);
+        self.fresh = false;
+        self.source.replace_range(range.clone(), text);
+        let caret = range.start + text.len();
+        self.caret_src = Some(caret);
+        self.reparse();
+        let d = self.inline.to_display(caret);
+        self.sel = d..d;
+        self.reversed = false;
+        self.goal_x = None;
+        cx.emit(InputEvent::Change);
+        cx.notify();
+    }
+
+    /// The link the caret is in (not at its edges, not while its target is shown as typed):
+    /// its span and URL, for the link card.
+    fn link_at_caret(&self) -> Option<(inline::Span, String)> {
+        if self.plain || !self.sel.is_empty() || self.inline.revealed || self.selecting {
+            return None;
+        }
+        let s = self.caret_source();
+        let span = inline::link_span(&self.source, s)
+            .filter(|span| span.open.start < s && s < span.close.end)?;
+        let url = inline::target_url(&self.source, &span);
+        Some((span, url))
+    }
+
+    /// Link card under the link holding the caret: (URL, a bare URL, where the card goes in
+    /// window coordinates). Positions come from the last frame's layout.
+    pub(super) fn link_card(&self) -> Option<(String, bool, Point<Pixels>)> {
+        let (span, url) = self.link_at_caret()?;
+        let at = self.position_of(self.inline.to_display(span.open.end))?;
+        Some((
+            url,
+            span.open.is_empty(),
+            point(at.x, at.y + self.line_height() + px(4.)),
+        ))
+    }
+
+    /// Turn the link holding the caret back into its label.
+    pub(super) fn unlink(&mut self, cx: &mut Context<Self>) {
+        let Some((span, _)) = self.link_at_caret().filter(|(s, _)| !s.open.is_empty()) else {
+            return;
+        };
+        let caret = self.caret_source();
+        self.record(false);
+        self.fresh = false;
+        let label = self.source[span.open.end..span.close.start].to_string();
+        self.source
+            .replace_range(span.open.start..span.close.end, &label);
+        let caret = caret.clamp(span.open.end, span.close.start) - 1;
+        self.caret_src = Some(caret);
+        self.reparse();
+        let d = self.inline.to_display(caret);
+        self.sel = d..d;
+        self.reversed = false;
+        cx.emit(InputEvent::Change);
+        cx.notify();
+    }
+
+    /// Where relative link targets resolve.
+    pub(super) fn link_dir(&self) -> PathBuf {
+        self.link_dir.clone()
     }
 
     /// Enter while editing a link's target: put the caret after the link. False otherwise.
@@ -919,7 +1042,17 @@ impl RichTextState {
             .and_then(|c| c.metadata())
             .and_then(|m| m.strip_prefix(MARKDOWN))
             .map(str::to_string);
-        if let Some(text) = markdown.or_else(|| item.and_then(|c| c.text())) {
+        if let Some(mut text) = markdown.or_else(|| item.and_then(|c| c.text())) {
+            // A URL pasted over selected text links it.
+            let url = text.trim();
+            if !self.plain
+                && !self.sel.is_empty()
+                && crate::tasks::is_url(url)
+                && !url.contains(char::is_whitespace)
+            {
+                let label = &self.source[self.selected_range()];
+                text = inline::link_markdown(label, url);
+            }
             self.last_edit = None;
             self.replace(None, &text, cx);
             self.last_edit = None;

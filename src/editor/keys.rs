@@ -18,14 +18,16 @@ use super::{
     },
 };
 
-/// A captured key handler that stands aside while focus is in a control in a custom block's
-/// output (neither the block textarea nor the editor itself): the keys are the control's.
+/// A key handler that stands aside while focus is in a control in a custom block's output
+/// (neither the block textarea nor the editor itself) or in the link editor: the keys are
+/// the control's.
 fn guarded<A: 'static>(
     cx: &Context<BlockEditor>,
     f: impl Fn(&mut BlockEditor, &A, &mut Window, &mut Context<BlockEditor>) + 'static,
 ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
     cx.listener(move |this, action, window, cx| {
-        if this.editing() || this.focus_handle.is_focused(window) {
+        let in_link_edit = this.link_editing() && this.link_edit_focused(window, cx);
+        if !in_link_edit && (this.editing() || this.focus_handle.is_focused(window)) {
             f(this, action, window, cx);
         }
     })
@@ -111,26 +113,34 @@ impl BlockEditor {
         .capture_action(guarded(cx, |this, _: &Redo, window, cx| {
             this.history_key(true, window, cx)
         }))
-        .on_action(cx.listener(|this, _: &DuplicateBlocks, window, cx| {
+        .on_action(guarded(cx, |this, _: &DuplicateBlocks, window, cx| {
             if let Some(range) = this.target() {
                 this.duplicate_range(range, window, cx);
             }
         }))
-        .on_action(cx.listener(|this, _: &MoveBlocksUp, window, cx| {
+        .on_action(guarded(cx, |this, _: &MoveBlocksUp, window, cx| {
             if let Some(range) = this.target() {
                 this.move_by(range, -1, window, cx);
             }
         }))
-        .on_action(cx.listener(|this, _: &MoveBlocksDown, window, cx| {
+        .on_action(guarded(cx, |this, _: &MoveBlocksDown, window, cx| {
             if let Some(range) = this.target() {
                 this.move_by(range, 1, window, cx);
             }
         }))
-        .on_action(cx.listener(|this, _: &Bold, w, cx| this.toggle_mark("**", w, cx)))
-        .on_action(cx.listener(|this, _: &Italic, w, cx| this.toggle_mark("_", w, cx)))
-        .on_action(cx.listener(|this, _: &InlineCode, w, cx| this.toggle_mark("`", w, cx)))
-        .on_action(cx.listener(|this, _: &Strikethrough, w, cx| this.toggle_mark("~~", w, cx)))
-        .on_action(cx.listener(|this, _: &Link, w, cx| this.link(w, cx)))
+        .on_action(guarded(cx, |this, _: &Bold, w, cx| {
+            this.toggle_mark("**", w, cx)
+        }))
+        .on_action(guarded(cx, |this, _: &Italic, w, cx| {
+            this.toggle_mark("_", w, cx)
+        }))
+        .on_action(guarded(cx, |this, _: &InlineCode, w, cx| {
+            this.toggle_mark("`", w, cx)
+        }))
+        .on_action(guarded(cx, |this, _: &Strikethrough, w, cx| {
+            this.toggle_mark("~~", w, cx)
+        }))
+        .on_action(guarded(cx, |this, _: &Link, w, cx| this.link(w, cx)))
     }
 
     /// Backspace / Delete: remove selected blocks, or join blocks at the caret.

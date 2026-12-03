@@ -476,21 +476,13 @@ impl BlockEditor {
         });
     }
 
-    /// ⌘K: `[selection](|)`.
+    /// ⌘K: the link editor, on the link at the caret or the selection.
     pub(super) fn link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
         if self.slash.is_some() || !self.edits_inline(ix) {
             return;
         }
-        let text = self.text(cx);
-        let range = self.input.read(cx).selected_range();
-        let label = &text[range.clone()];
-        let new = format!("{}[{label}](){}", &text[..range.start], &text[range.end..]);
-        let caret = range.start + label.len() + 3;
-        self.input.update(cx, |input, cx| {
-            input.replace_all(new, window, cx);
-            input.set_selected_range(caret..caret, cx);
-        });
+        self.open_link_edit(window, cx);
     }
 
     /// The active text is inline Markdown (a text block, or a table cell).

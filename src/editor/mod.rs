@@ -13,6 +13,7 @@
 //! | `keys` | routes key actions to editing or selection handlers |
 //! | `editing` | keys inside the active block, Markdown shortcuts, inline marks |
 //! | `slash` | the `/` block menu (its own search field) |
+//! | `link_edit` | ⌘K link editor popover (title + URL fields) |
 //! | `table` | table cells: navigation, rows and columns |
 //! | `selection` | block selection by keyboard and mouse |
 //! | `ops` | structural changes on block ranges |
@@ -33,11 +34,14 @@ mod history;
 mod images;
 mod keymap;
 mod keys;
+mod link_edit;
 pub mod model;
 mod ops;
 mod outline;
 mod render;
 mod rich;
+
+pub use rich::inline::link_markdown;
 mod selection;
 mod slash;
 mod table;
@@ -96,6 +100,10 @@ pub struct BlockEditor {
     slash_input: Entity<InputState>,
     /// Put back before the query when the menu closes unused (`/` when it was typed).
     slash_prefix: &'static str,
+    /// The open link editor (⌘K) and its fields.
+    link_edit: Option<link_edit::LinkEdit>,
+    link_title: Entity<InputState>,
+    link_url: Entity<InputState>,
     /// (row, column) being edited when the active block is a table.
     cell: (usize, usize),
     selection: Option<Selection>,
@@ -146,9 +154,14 @@ impl BlockEditor {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| RichTextState::new(window, cx));
         let slash_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search blocks"));
+        let link_title = cx.new(|cx| InputState::new(window, cx).placeholder("Link text"));
+        let link_url = cx.new(|cx| InputState::new(window, cx).placeholder("Paste or type a link"));
         let focus_handle = cx.focus_handle();
         let subscriptions = vec![
             cx.subscribe_in(&input, window, Self::on_input_event),
+            cx.subscribe_in(&input, window, Self::on_edit_link),
+            cx.subscribe_in(&link_title, window, Self::on_link_input_event),
+            cx.subscribe_in(&link_url, window, Self::on_link_input_event),
             // Caret and selection changes repaint the block (the input isn't a view).
             cx.observe(&input, |_, _, cx| cx.notify()),
             cx.subscribe_in(&slash_input, window, Self::on_slash_input_event),
@@ -168,6 +181,9 @@ impl BlockEditor {
             slash_scroll: ScrollHandle::new(),
             slash_input,
             slash_prefix: "",
+            link_edit: None,
+            link_title,
+            link_url,
             cell: (0, 0),
             selection: None,
             press: None,
@@ -386,6 +402,7 @@ impl BlockEditor {
     }
 
     fn deactivate(&mut self, cx: &mut Context<Self>) {
+        self.link_edit = None;
         if let Some(ix) = self.active {
             self.label_bare_link(ix, cx);
         }
@@ -480,6 +497,7 @@ impl BlockEditor {
     fn deactivate_if_unfocused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.input.focus_handle(cx).is_focused(window)
             && !self.slash_input.focus_handle(cx).is_focused(window)
+            && !self.link_edit_focused(window, cx)
         {
             self.deactivate(cx);
         }
@@ -554,6 +572,7 @@ impl Render for BlockEditor {
                     .on_click(cx.listener(|this, _, window, cx| this.click_tail(window, cx))),
             )
             .children(self.render_block_menu())
+            .children(self.render_link_edit(&theme, cx))
     }
 }
 

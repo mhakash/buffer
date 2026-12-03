@@ -26,15 +26,18 @@ impl Marks {
 }
 
 /// A matched pair of markers (source ranges); for links `open` is `[` and `close` `](url)`.
+/// A bare URL is a link with empty markers around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
     pub open: Range<usize>,
     pub close: Range<usize>,
     pub marks: Marks,
+    /// Links: the URL as written (inside `<…>` if bracketed); empty otherwise.
+    pub target: Range<usize>,
 }
 
 impl Span {
-    fn content(&self) -> Range<usize> {
+    pub fn content(&self) -> Range<usize> {
         self.open.end..self.close.start
     }
 }
@@ -204,8 +207,8 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
     let mut escapes = Vec::new();
     // Open emphasis markers: (byte, length, position).
     let mut open: Vec<(u8, usize, usize)> = Vec::new();
-    // Links being read: (`[` position, `]` position, end of `)`).
-    let mut links: Vec<(usize, usize, usize)> = Vec::new();
+    // Links being read: `[` position and where the rest lies.
+    let mut links: Vec<(usize, LinkTarget)> = Vec::new();
     let mut i = 0;
     while i < b.len() {
         match b[i] {
@@ -224,6 +227,7 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
                                 code: true,
                                 ..Marks::default()
                             },
+                            target: 0..0,
                         });
                         i = j + run;
                     }
@@ -271,6 +275,7 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
                                     ..Marks::default()
                                 },
                             },
+                            target: 0..0,
                         });
                     } else if can_open {
                         open.push((c, len, at));
@@ -281,16 +286,17 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
             }
             b'!' if b.get(i + 1) == Some(&b'[') => {
                 // Images stay as typed.
-                i = link_target(b, i + 1).map_or(i + 2, |(_, end)| end);
+                i = link_target(b, i + 1).map_or(i + 2, |t| t.end);
             }
             b'[' => {
-                if let Some((close, end)) = link_target(b, i) {
-                    links.push((i, close, end));
+                if let Some(t) = link_target(b, i) {
+                    links.push((i, t));
                 }
                 i += 1;
             }
             b']' => match links.last() {
-                Some(&(start, close, end)) if close == i => {
+                Some(&(start, ref t)) if t.close == i => {
+                    let (end, target) = (t.end, t.target.clone());
                     links.pop();
                     open.retain(|&(_, _, pos)| pos < start);
                     spans.push(Span {
@@ -300,10 +306,26 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
                             link: true,
                             ..Marks::default()
                         },
+                        target,
                     });
                     i = end;
                 }
                 _ => i += 1,
+            },
+            b'h' if links.is_empty() => match bare_url(src, i) {
+                Some(end) => {
+                    spans.push(Span {
+                        open: i..i,
+                        close: end..end,
+                        marks: Marks {
+                            link: true,
+                            ..Marks::default()
+                        },
+                        target: i..end,
+                    });
+                    i = end;
+                }
+                None => i += 1,
             },
             _ => i += 1,
         }
@@ -337,8 +359,20 @@ fn find_run(b: &[u8], from: usize, c: u8, len: usize) -> Option<usize> {
     None
 }
 
-/// For `[` at `i`: the matching `]` and the end of the `(…)` right after it.
-fn link_target(b: &[u8], i: usize) -> Option<(usize, usize)> {
+/// Where a `[label](target)` starting at `[` lies.
+struct LinkTarget {
+    /// The `]`.
+    close: usize,
+    /// The URL between the parentheses (with its `<…>` if bracketed).
+    target: Range<usize>,
+    /// After the `)`.
+    end: usize,
+}
+
+/// For `[` at `i`: the matching `]` and the `(…)` right after it. As in CommonMark the target
+/// is `<anything but newline>` or text with balanced parentheses, so URLs like
+/// `…?jql=key in (A, B)` stay whole.
+fn link_target(b: &[u8], i: usize) -> Option<LinkTarget> {
     let mut depth = 0;
     let mut j = i;
     let close = loop {
@@ -359,11 +393,122 @@ fn link_target(b: &[u8], i: usize) -> Option<(usize, usize)> {
     if b.get(close + 1) != Some(&b'(') {
         return None;
     }
-    let paren = b[close + 2..]
-        .iter()
-        .position(|&c| c == b')' || c == b'\n')?;
-    let end = close + 2 + paren;
-    (b[end] == b')').then_some((close, end + 1))
+    let start = close + 2;
+    let mut j = start;
+    if b.get(j) == Some(&b'<') {
+        loop {
+            match b.get(j)? {
+                b'\\' => j += 1,
+                b'>' => break,
+                b'\n' => return None,
+                _ => {}
+            }
+            j += 1;
+        }
+        return (b.get(j + 1) == Some(&b')')).then_some(LinkTarget {
+            close,
+            target: start..j + 1,
+            end: j + 2,
+        });
+    }
+    let mut depth = 0;
+    loop {
+        match b.get(j)? {
+            b'\\' => j += 1,
+            b'(' => depth += 1,
+            b')' if depth == 0 => break,
+            b')' => depth -= 1,
+            b'\n' => return None,
+            _ => {}
+        }
+        j += 1;
+    }
+    Some(LinkTarget {
+        close,
+        target: start..j,
+        end: j + 1,
+    })
+}
+
+/// End of a bare `http(s)://` URL starting at `i` (after a space, punctuation or the start).
+/// Trailing punctuation and an unmatched `)` are left out, so "(see https://x.y/z)." works.
+fn bare_url(src: &str, i: usize) -> Option<usize> {
+    let rest = &src[i..];
+    if !(rest.starts_with("https://") || rest.starts_with("http://")) {
+        return None;
+    }
+    if src[..i]
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+    {
+        return None;
+    }
+    let mut end = i + rest
+        .find(|c: char| c.is_whitespace() || c == '<')
+        .unwrap_or(rest.len());
+    loop {
+        let url = &src[i..end];
+        let last = url.chars().next_back()?;
+        let unmatched_paren = last == ')' && url.matches(')').count() > url.matches('(').count();
+        if ".,;:!?'\"*_~`".contains(last) || unmatched_paren {
+            end -= last.len_utf8();
+        } else {
+            break;
+        }
+    }
+    (src[i..end].len() > rest.find("://")? + 3).then_some(end)
+}
+
+/// The URL a link points at: `<…>` taken off and backslash escapes resolved.
+pub fn target_url(source: &str, span: &Span) -> String {
+    let raw = &source[span.target.clone()];
+    let raw = raw
+        .strip_prefix('<')
+        .and_then(|r| r.strip_suffix('>'))
+        .unwrap_or(raw);
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&n) if c == '\\' && n.is_ascii_punctuation() => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// `url` as a Markdown link target: bracketed when it holds spaces or unbalanced parentheses,
+/// which would otherwise end it early.
+pub fn link_destination(url: &str) -> String {
+    let mut depth = 0i32;
+    let balanced = url.chars().all(|c| {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        depth >= 0
+    }) && depth == 0;
+    if balanced && !url.contains(|c: char| c.is_whitespace() || c == '<' || c == '>') {
+        url.to_string()
+    } else {
+        format!("<{}>", url.replace('>', "%3E"))
+    }
+}
+
+/// `[label](url)`, with `[`/`]` in the label escaped.
+pub fn link_markdown(label: &str, url: &str) -> String {
+    let label = label.replace('[', "\\[").replace(']', "\\]");
+    format!("[{label}]({})", link_destination(url))
+}
+
+/// The link (label + target, or a bare URL) holding source offset `s`.
+pub fn link_span(source: &str, s: usize) -> Option<Span> {
+    scan(source)
+        .0
+        .into_iter()
+        .find(|span| span.marks.link && span.open.start <= s && s <= span.close.end)
 }
 
 /// Target of the link whose label holds source offset `s`.
@@ -372,8 +517,7 @@ pub fn link_at(source: &str, s: usize) -> Option<String> {
         .0
         .into_iter()
         .find(|span| span.marks.link && span.content().contains(&s))
-        .and_then(|span| source.get(span.close.start + 2..span.close.end - 1))
-        .map(str::to_string)
+        .map(|span| target_url(source, &span))
 }
 
 /// End of the link whose target holds source offset `caret`.
@@ -481,6 +625,56 @@ mod tests {
         assert_eq!(link_at(s, 6).as_deref(), Some("https://x.y/z"));
         assert_eq!(link_at(s, 1), None);
         assert_eq!(link_at(s, 26), None);
+    }
+
+    #[test]
+    fn targets_with_parentheses_and_brackets_stay_whole() {
+        let url = "https://j.x/issues/?jql=key%20in%20(PP-1%2C%20PP-2)%20ORDER%20BY%20priority";
+        let s = format!("[{url}]({url}) after");
+        assert_eq!(shown(&s), format!("{url} after"));
+        assert_eq!(link_at(&s, 2).as_deref(), Some(url));
+        assert_eq!(shown("[a](<x y.pdf>) b"), "a b");
+        assert_eq!(link_at("[a](<x y.pdf>)", 1).as_deref(), Some("x y.pdf"));
+        assert_eq!(link_at(r"[a](u\(1)", 1).as_deref(), Some("u(1"));
+    }
+
+    #[test]
+    fn bare_urls_are_links() {
+        let s = "go to https://x.y/a_b*c*d now";
+        assert_eq!(shown(s), s);
+        assert_eq!(link_at(s, 8).as_deref(), Some("https://x.y/a_b*c*d"));
+        assert_eq!(link_at(s, 2), None);
+        let s = "(see https://x.y/q?(a)). ok";
+        assert_eq!(link_at(s, 6).as_deref(), Some("https://x.y/q?(a)"));
+        assert_eq!(link_at("https://", 2), None);
+        assert_eq!(link_at("xhttps://x.y", 3), None);
+    }
+
+    #[test]
+    fn link_span_covers_the_whole_link() {
+        let s = "a [b](<u v>) https://x.y c";
+        let link = link_span(s, 3).unwrap();
+        assert_eq!((link.open.start, link.close.end), (2, 12));
+        assert_eq!(&s[link.target], "<u v>");
+        assert_eq!(link_span(s, 12).unwrap().close.end, 12); // just after it
+        assert_eq!(&s[link_span(s, 15).unwrap().target], "https://x.y");
+        assert!(link_span(s, 0).is_none());
+    }
+
+    #[test]
+    fn destinations_are_bracketed_when_needed() {
+        assert_eq!(
+            link_markdown("a", "https://x.y/(1)"),
+            "[a](https://x.y/(1))"
+        );
+        assert_eq!(
+            link_markdown("a", "https://x.y/1)"),
+            "[a](<https://x.y/1)>)"
+        );
+        assert_eq!(link_markdown("a]", "a b"), r"[a\]](<a b>)");
+        for url in ["https://x.y/(1", "a b", "https://x.y/(1)"] {
+            assert_eq!(link_at(&link_markdown("l", url), 1).as_deref(), Some(url));
+        }
     }
 
     #[test]

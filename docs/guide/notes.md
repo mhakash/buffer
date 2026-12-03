@@ -44,8 +44,10 @@ to scroll there.
 
 Notes and task notes share one editor. Every paragraph, heading, list item, to-do, quote, code
 fence, table and divider is a block. Blocks show formatted; click one to edit it in place,
-formatting and all: Markdown markers stay hidden (the link address shows while the caret is in a
-link; Enter there finishes it). Pressing on text puts the caret there and dragging selects it,
+formatting and all: Markdown markers stay hidden. With the caret in a link a card shows its URL
+(click to open) with edit, copy and remove. Edit (or ⌘K) opens a popover with the link's title
+and URL (Tab switches, Enter saves, Esc cancels); ⌘K on selected text makes it a link. Bare
+`https://` URLs are links too. Pressing on text puts the caret there and dragging selects it,
 like Notion; ⌘C copies plain text (formatting kept when pasted back into a note). A click on a
 link opens it (⌘-click while editing that block). Untouched blocks are saved byte for byte, so
 the file stays yours.
@@ -57,7 +59,7 @@ the file stays yours.
 | Enter / ⇧Enter | New block (lists continue; Enter on an empty item leaves the list) / line break |
 | Backspace at start | Turn into text, then join with the block above |
 | ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
-| ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link |
+| ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link (⌘K on a link edits its title and URL; pasting a URL over selected text links it) |
 | ⌘Enter in code | Leave the code block |
 | Esc while editing · ⇧↑/⇧↓ at a block's edge | Select the block (then ↑↓ move, ⇧↑↓ extend, Enter edits, Esc leaves) |
 | Drag inside a block (not being edited) | Select its text as shown, ⌘C copies it; a plain click edits the block |

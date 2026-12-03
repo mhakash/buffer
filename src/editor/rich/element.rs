@@ -4,12 +4,14 @@
 
 use std::ops::Range;
 
-use gpui_kit::component::{ActiveTheme, Theme};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, Theme, h_flex, tooltip::Tooltip};
 use gpui_kit::{
-    App, Bounds, ElementInputHandler, Entity, FontStyle, FontWeight, HighlightStyle,
-    InteractiveElement, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement,
-    Pixels, RenderOnce, SharedString, StrikethroughStyle, Styled, StyledText, UnderlineStyle,
-    Window, canvas, div, fill, point, px, size,
+    AnyElement, App, Bounds, ClipboardItem, ElementId, ElementInputHandler, Entity, FontStyle,
+    FontWeight, HighlightStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, SharedString,
+    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText, UnderlineStyle, Window,
+    anchored, assets::IconName, canvas, deferred, div, fill, point, prelude::FluentBuilder, px,
+    size,
 };
 
 use super::inline::Marks;
@@ -69,6 +71,11 @@ impl RenderOnce for RichText {
             .with_highlights(highlights)
             .with_font_family_overrides(fonts);
         let layout = styled.layout().clone();
+        let card = focus
+            .is_focused(window)
+            .then(|| state.link_card())
+            .flatten()
+            .map(|(url, bare, at)| link_card(&self.state, url, bare, at, &theme));
         self.state
             .update(cx, |s, _| s.layout = Some((layout.clone(), display)));
 
@@ -151,7 +158,125 @@ impl RenderOnce for RichText {
                 .absolute()
                 .size_full(),
             )
+            .children(card)
     }
+}
+
+/// Floats under the link holding the caret, like Notion: its URL (click to open), edit (⌘K),
+/// copy and remove. Acts on mouse down and never takes focus, so the block stays in editing.
+fn link_card(
+    state: &Entity<RichTextState>,
+    url: String,
+    bare: bool,
+    at: Point<Pixels>,
+    theme: &Theme,
+) -> AnyElement {
+    let hover = theme.secondary;
+    let muted = theme.muted_foreground;
+    let action = |id: &'static str,
+                  icon: IconName,
+                  tip: &'static str,
+                  run: Box<dyn Fn(&mut Window, &mut App)>| {
+        div()
+            .id(ElementId::Name(id.into()))
+            .flex_none()
+            .size_6()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .text_color(muted)
+            .hover(move |s| s.bg(hover))
+            .child(Icon::new(icon).xsmall())
+            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+            .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                run(window, cx);
+            })
+    };
+    let open = {
+        let (state, url) = (state.clone(), url.clone());
+        move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+            cx.stop_propagation();
+            let dir = state.read(cx).link_dir();
+            crate::components::open_link(&url, event.position, &dir, window, cx);
+        }
+    };
+    let edit = {
+        let state = state.clone();
+        Box::new(move |_: &mut Window, cx: &mut App| {
+            state.update(cx, |_, cx| cx.emit(super::state::EditLink));
+        })
+    };
+    let copy = {
+        let url = url.clone();
+        Box::new(move |_: &mut Window, cx: &mut App| {
+            cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+        })
+    };
+    let unlink = {
+        let state = state.clone();
+        Box::new(move |_: &mut Window, cx: &mut App| state.update(cx, |s, cx| s.unlink(cx)))
+    };
+    let body = h_flex()
+        .id("link-card")
+        .occlude()
+        .gap_0p5()
+        .py_0p5()
+        .pl_2()
+        .pr_0p5()
+        .rounded_lg()
+        .bg(theme.popover)
+        .border_1()
+        .border_color(theme.border)
+        .shadow_md()
+        // Not the block's heading size or weight.
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(theme.popover_foreground)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            Icon::new(IconName::Globe)
+                .xsmall()
+                .flex_none()
+                .text_color(muted),
+        )
+        .child(
+            div()
+                .id("link-card-url")
+                .max_w(px(320.))
+                .px_1()
+                .truncate()
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .child(url)
+                .on_mouse_down(MouseButton::Left, open),
+        )
+        .child(action(
+            "link-card-edit",
+            IconName::Pencil,
+            "Edit link  ⌘K",
+            edit,
+        ))
+        .child(action("link-card-copy", IconName::Copy, "Copy link", copy))
+        .when(!bare, |d| {
+            d.child(action(
+                "link-card-unlink",
+                IconName::X,
+                "Remove link",
+                unlink,
+            ))
+        });
+    deferred(
+        anchored()
+            .position(at)
+            .snap_to_window_with_margin(px(8.))
+            .child(body),
+    )
+    .with_priority(1)
+    .into_any_element()
 }
 
 fn paint_selection(

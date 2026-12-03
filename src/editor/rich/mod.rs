@@ -12,4 +12,4 @@ pub mod inline;
 mod state;
 
 pub use element::{RichText, rich_text_view};
-pub use state::RichTextState;
+pub use state::{EditLink, RichTextState};

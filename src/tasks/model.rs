@@ -414,8 +414,7 @@ pub fn parse_quick_add(input: &str) -> QuickAdd {
 
 /// `[PAY-88](https://…/browse/PAY-88)`: a link labelled the way lists show it.
 pub fn link_markdown(url: &str) -> String {
-    let label = super::links::classify(url).label.replace(['[', ']'], "");
-    format!("[{label}]({url})")
+    crate::editor::link_markdown(&super::links::classify(url).label, url)
 }
 
 /// `**Nov 20, 14:05** — `: start of a work-log line.
