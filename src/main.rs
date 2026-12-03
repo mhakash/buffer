@@ -8,6 +8,7 @@ mod net;
 mod notes;
 mod pages;
 mod prefs;
+mod session;
 mod storage;
 mod tasks;
 mod theme;
@@ -43,6 +44,7 @@ fn main() {
         workspaces::init(cx);
         vault::init(cx);
         prefs::init(cx);
+        session::init(cx);
         theme::init(cx);
         actions::init(cx);
         editor::init(cx);
@@ -62,12 +64,17 @@ fn main() {
 }
 
 fn open_main_window(cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(1180.), px(800.)), cx);
+    // Back where it was left; a default size centered on the main display otherwise.
+    let (bounds, display_id) = session::window_bounds(cx).unwrap_or_else(|| {
+        let bounds = Bounds::centered(None, size(px(1180.), px(800.)), cx);
+        (WindowBounds::Windowed(bounds), None)
+    });
     let mut titlebar = TitleBar::title_bar_options();
     titlebar.title = Some(APP_NAME.into());
     let result = gpui_kit::open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(bounds),
+            display_id,
             window_min_size: Some(size(px(860.), px(560.))),
             // Transparent title bar: the workspace draws edge-to-edge and owns dragging.
             titlebar: Some(titlebar),

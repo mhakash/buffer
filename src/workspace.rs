@@ -26,7 +26,7 @@ use crate::{
         BlocksPage, DetailEvent, FocusPage, NoteTree, NotesPage, OpenTask, PANEL_MIN_W, Page,
         ResizePanel, SettingsPage, TaskDetail, TasksPage, TreeEvent,
     },
-    prefs,
+    prefs, session,
     tasks::TaskStore,
     workspaces,
 };
@@ -56,7 +56,11 @@ pub struct Workspace {
     detail: Entity<TaskDetail>,
     /// Root of the workspace the stores were loaded from.
     root: PathBuf,
+    /// Its registry id: the key of its saved view in the session.
+    workspace_id: workspaces::Id,
     _clock: Task<()>,
+    /// Records the window frame and saves the session (bounds, quit, window close).
+    _session: Vec<Subscription>,
     _registry: Subscription,
     /// Coming back to the app picks up block types changed on disk meanwhile.
     _activation: Subscription,
@@ -140,9 +144,10 @@ impl Content {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let content = Content::load(window, cx);
+        let page = session::get(cx).page.unwrap_or(Page::Tasks);
         // Focusing during window construction is dropped; wait until the window exists.
-        cx.defer_in(window, |this, window, cx| {
-            this.navigate(Page::Tasks, window, cx)
+        cx.defer_in(window, move |this, window, cx| {
+            this.restore(page, window, cx)
         });
         // Keeps the title-bar clock and greeting current.
         let clock = cx.spawn(async move |this, cx| {
@@ -150,8 +155,9 @@ impl Workspace {
                 cx.background_executor()
                     .timer(Duration::from_secs(15))
                     .await;
-                let tick = this.update(cx, |_, cx| {
+                let tick = this.update(cx, |this, cx| {
                     crate::blocks::reload_if_changed(cx);
+                    this.save_session(cx);
                     cx.notify();
                 });
                 if tick.is_err() {
@@ -160,27 +166,44 @@ impl Workspace {
             }
         });
         cx.set_global(fx::WindowActive(window.is_window_active()));
-        let activation = cx.observe_window_activation(window, |_, window, cx| {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
             cx.set_global(fx::WindowActive(active));
             // Starts or stops ambient motion everywhere, cached views included.
             window.refresh();
             if active {
                 crate::blocks::reload_if_changed(cx);
+            } else {
+                this.save_session(cx);
             }
         });
+        let session = vec![
+            cx.observe_window_bounds(window, |_, window, cx| {
+                let frame = session::frame(window, cx);
+                session::update(cx, |s| s.window = Some(frame));
+            }),
+            cx.on_app_quit(|this, cx| {
+                this.save_session(cx);
+                async {}
+            }),
+            cx.on_release(|this, cx| this.save_session(cx)),
+        ];
         let registry = cx.observe_global_in::<workspaces::Registry>(window, |this, window, cx| {
             let root = workspaces::get(cx).active().root();
             if root != this.root {
+                // Keep where the old workspace was before its pages go.
+                this.save_session(cx);
                 this.root = root;
+                this.workspace_id = workspaces::get(cx).active().id;
                 this.reload(window, cx);
             }
         });
 
         Self {
             focus_handle: cx.focus_handle(),
-            active: Page::Tasks,
+            active: page,
             root: workspaces::get(cx).active().root(),
+            workspace_id: workspaces::get(cx).active().id,
             store: content.store,
             timer: content.timer,
             tasks: content.tasks,
@@ -191,6 +214,7 @@ impl Workspace {
             settings: content.settings,
             detail: content.detail,
             _clock: clock,
+            _session: session,
             _registry: registry,
             _activation: activation,
             _subscriptions: content.subscriptions,
@@ -214,7 +238,71 @@ impl Workspace {
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let content = Content::load(window, cx);
         self.set_content(content);
-        self.navigate(self.active, window, cx);
+        self.restore(self.active, window, cx);
+    }
+
+    /// What this workspace shows now, for the session.
+    fn view_state(&self, cx: &gpui_kit::App) -> session::View {
+        let (task_tab, task_filter) = self.tasks.read(cx).view_state();
+        let detail = self.detail.read(cx);
+        session::View {
+            task: detail.task_id(),
+            task_full_page: detail.is_full_page(),
+            task_tab,
+            task_filter,
+            note: self.notes.read(cx).selected(),
+            expanded: self.tree.read(cx).expanded(),
+            block: self.blocks.read(cx).selected(),
+        }
+    }
+
+    /// Records the page and this workspace's view, then writes the session if it changed.
+    fn save_session(&self, cx: &mut gpui_kit::App) {
+        let view = self.view_state(cx);
+        let (id, page) = (self.workspace_id, self.active);
+        let known: Vec<workspaces::Id> =
+            workspaces::get(cx).entries().iter().map(|e| e.id).collect();
+        session::update(cx, |s| {
+            s.page = Some(page);
+            s.workspaces.insert(id, view);
+            s.workspaces.retain(|id, _| known.contains(id));
+        });
+        session::flush(cx);
+    }
+
+    /// Puts the pages back where this workspace was left (saved session), then shows `page`.
+    fn restore(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let view = session::get(cx)
+            .workspaces
+            .get(&self.workspace_id)
+            .cloned()
+            .unwrap_or_default();
+        self.tasks
+            .update(cx, |t, cx| t.restore(view.task_tab, view.task_filter, cx));
+        if let Some(id) = view.note
+            && self.notes.read(cx).store().read(cx).exists(id)
+        {
+            self.notes.update(cx, |n, cx| n.select(id, window, cx));
+        }
+        self.tree
+            .update(cx, |t, cx| t.restore_expanded(&view.expanded, cx));
+        if let Some(name) = &view.block {
+            self.blocks.update(cx, |b, cx| b.restore(name, window, cx));
+        }
+        // Focuses the page; it also closes a full-page task, so the task opens after.
+        self.navigate(page, window, cx);
+        if let Some(id) = view.task
+            && self.store.read(cx).task(id).is_some()
+        {
+            self.detail.update(cx, |d, cx| d.open(id, window, cx));
+            self.tasks.update(cx, |t, cx| t.set_selected(Some(id), cx));
+            if view.task_full_page && page.shows_task_detail() {
+                self.detail.update(cx, |d, cx| d.set_full_page(true, cx));
+                // The composer is covered: keep focus on something rendered.
+                self.focus_handle.focus(window, cx);
+            }
+        }
+        cx.notify();
     }
 
     fn open_task(&mut self, id: crate::tasks::Id, window: &mut Window, cx: &mut Context<Self>) {

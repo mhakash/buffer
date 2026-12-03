@@ -271,6 +271,19 @@ impl TasksPage {
             .into_any_element()
     }
 
+    /// Tab and category filter, for the session.
+    pub fn view_state(&self) -> (Status, Option<Id>) {
+        (self.view, self.filter)
+    }
+
+    /// Back to a saved tab and filter (a deleted category clears the filter).
+    pub fn restore(&mut self, view: Status, filter: Option<Id>, cx: &mut Context<Self>) {
+        self.view = view;
+        let known = |id: &Id| self.store.read(cx).categories().iter().any(|c| c.id == *id);
+        let filter = filter.filter(known);
+        self.set_filter(filter, cx);
+    }
+
     pub fn set_selected(&mut self, id: Option<Id>, cx: &mut Context<Self>) {
         self.selected = id;
         cx.notify();

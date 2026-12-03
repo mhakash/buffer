@@ -10,7 +10,7 @@ Switching reloads every page; a running focus timer is dropped.
 
 | Location | Contents |
 |---|---|
-| App dir: `~/Library/Application Support/Buffer/` (or `$BUFFER_DATA_DIR`) | `settings.json` + `workspaces.json` + `vault.json` (secrets & config, mode 0600) + `bin/buffer-get` (app-level, shared by all workspaces); also the root of the default workspace (**Personal**), so pre-0.16 data loads unchanged. A pre-rename `Workdesk` folder is moved here on first launch. |
+| App dir: `~/Library/Application Support/Buffer/` (or `$BUFFER_DATA_DIR`) | `settings.json` + `workspaces.json` + `session.json` + `vault.json` (secrets & config, mode 0600) + `bin/buffer-get` (app-level, shared by all workspaces); also the root of the default workspace (**Personal**), so pre-0.16 data loads unchanged. A pre-rename `Workdesk` folder is moved here on first launch. |
 | `<app dir>/Workspaces/<name>/` | Root of a workspace made with **New workspace** |
 | any folder | Root of a workspace added with **Open folder…** (e.g. a synced folder) |
 
@@ -19,6 +19,8 @@ no `path` = the app dir; `blocks_trusted` (omitted = false) lets custom blocks r
 A missing file means just the default workspace.
 
 App-level `settings.json` = theme, ambient motion on/off, detail-panel width, sidebar hidden.
+
+`session.json` = where you left off, restored at launch: window frame (position, size, full screen, display UUID; dropped if that display is gone or the frame no longer fits), active page, and per workspace id the open task (+ full page), task tab and category filter, open note, expanded note-tree rows, open block type. Saved on window blur/close, quit and every 15 s; deleting it just resets the layout.
 
 ## Files in a workspace root
 

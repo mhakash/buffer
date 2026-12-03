@@ -11,6 +11,7 @@ storage.rs     load/save JSON; sole path resolver: data_dir() = active workspace
 workspaces.rs  workspace registry (workspaces.json in app_dir) as a Global; switching re-points storage, Workspace rebuilds stores + pages
 vault.rs       vault.json (app dir, 0600): secrets & config for block scripts, all-workspace + per-workspace overrides, as a Global; `buffer get NAME` headless mode (main.rs) backs the `buffer-get` helper the runner puts on PATH
 prefs.rs       settings.json (appearance, name, ambient) as a Global; prefs::update saves + repaints
+session.rs     session.json (window frame, page, per-workspace view) as a Global; Workspace records it (`save_session`: clock tick, blur, quit, release) and restores it (`restore`, also on workspace switch); main.rs opens the window from `session::window_bounds`. New view state worth keeping → field on `session::View` + `view_state`/`restore`
 theme.rs       Appearance → kit Theme; loads themes/buffer.json (watched in debug)
 workspace.rs   `Shell` (window root: bg, `components::aurora::Aurora` view, cached `Workspace` view, dialog scrim) · `Workspace`: TitleBar (sidebar toggle) | custom sidebar (workspace switcher, `Page::MAIN`, note tree, `Page::FOOTER`; hidden by `prefs.sidebar_hidden`) | active page; owns TaskStore + FocusTimer
 tasks/         model.rs (Task; legacy Subtask/Link/LogEntry only read to fold into notes via `fold_legacy`; checklist/link badges derived from notes; parse_quick_add, completions per day) · links.rs (URL → Jira/MR/… label) · store.rs (TaskStore entity)

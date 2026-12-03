@@ -56,8 +56,10 @@ impl Priority {
 }
 
 /// Where a task stands. Derived from `completed_at` / `follow_up_at`, not stored itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Status {
+    #[default]
     Todo,
     /// Not actionable now: waiting on someone, to be followed up.
     FollowUp,

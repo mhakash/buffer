@@ -168,6 +168,18 @@ impl BlocksPage {
         this
     }
 
+    /// Saved block type open, for the session.
+    pub fn selected(&self) -> Option<String> {
+        self.selected.clone()
+    }
+
+    /// Opens a saved block type if it still exists.
+    pub fn restore(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected.as_deref() != Some(name) && blocks::find(name, cx).is_some() {
+            self.open(name, window, cx);
+        }
+    }
+
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_handle.focus(window, cx);
     }

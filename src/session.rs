@@ -1,0 +1,195 @@
+//! Where the user left off (`session.json` in the app dir), held as a GPUI global: window frame,
+//! active page, and per workspace the open task, note, block type and task list tab/filter.
+//! `Workspace` records it as things change and [`flush`]es it on its clock tick, when the window
+//! loses focus or closes, and on quit; `main.rs` reopens the window from it and `Workspace`
+//! restores the pages from it at launch and on switching workspace.
+
+use std::collections::BTreeMap;
+
+use gpui_kit::{App, Bounds, DisplayId, Global, Window, WindowBounds, point, px, size};
+use serde::{Deserialize, Serialize};
+
+use crate::{notes::NoteId, pages::Page, storage, tasks, workspaces};
+
+const FILE: &str = "session.json";
+/// A restored window keeps at least this much of itself on its display.
+const MIN_VISIBLE: f32 = 120.;
+
+/// On-disk shape of `session.json`. New fields need `#[serde(default)]` so old files load.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    #[serde(default)]
+    pub window: Option<WindowFrame>,
+    #[serde(default)]
+    pub page: Option<Page>,
+    /// Keyed by workspace id.
+    #[serde(default)]
+    pub workspaces: BTreeMap<workspaces::Id, View>,
+}
+
+/// The window's frame as the platform reports it (origin relative to its display).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowFrame {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub fullscreen: bool,
+    /// Display UUID (ids change across reboots and reconnects).
+    #[serde(default)]
+    pub display: Option<String>,
+}
+
+/// What one workspace showed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    /// Task open in the detail panel.
+    #[serde(default)]
+    pub task: Option<tasks::Id>,
+    #[serde(default)]
+    pub task_full_page: bool,
+    #[serde(default)]
+    pub task_tab: tasks::Status,
+    /// Category filter on the task list.
+    #[serde(default)]
+    pub task_filter: Option<tasks::Id>,
+    #[serde(default)]
+    pub note: Option<NoteId>,
+    /// Expanded rows in the note tree.
+    #[serde(default)]
+    pub expanded: Vec<NoteId>,
+    /// Block type open on the Blocks page.
+    #[serde(default)]
+    pub block: Option<String>,
+}
+
+struct State {
+    current: Session,
+    /// What the file holds; [`flush`] writes only when `current` differs.
+    written: Session,
+}
+
+impl Global for State {}
+
+pub fn init(cx: &mut App) {
+    let session: Session = storage::load_app(FILE);
+    cx.set_global(State {
+        current: session.clone(),
+        written: session,
+    });
+}
+
+pub fn get(cx: &App) -> &Session {
+    &cx.global::<State>().current
+}
+
+/// Changes the in-memory session; [`flush`] persists it.
+pub fn update(cx: &mut App, f: impl FnOnce(&mut Session)) {
+    f(&mut cx.global_mut::<State>().current);
+}
+
+pub fn flush(cx: &mut App) {
+    let state = cx.global_mut::<State>();
+    if state.current == state.written {
+        return;
+    }
+    match storage::save_app(FILE, &state.current) {
+        Ok(()) => state.written = state.current.clone(),
+        Err(err) => eprintln!("failed to save session: {err:#}"),
+    }
+}
+
+/// The window's current frame, for [`update`].
+pub fn frame(window: &Window, cx: &App) -> WindowFrame {
+    let (bounds, fullscreen) = match window.window_bounds() {
+        WindowBounds::Windowed(b) | WindowBounds::Maximized(b) => (b, false),
+        WindowBounds::Fullscreen(b) => (b, true),
+    };
+    WindowFrame {
+        x: f32::from(bounds.origin.x),
+        y: f32::from(bounds.origin.y),
+        width: f32::from(bounds.size.width),
+        height: f32::from(bounds.size.height),
+        fullscreen,
+        display: window
+            .display(cx)
+            .and_then(|d| d.uuid().ok())
+            .map(|u| u.to_string()),
+    }
+}
+
+/// Where to open the main window: the saved frame on its display, if that display is still
+/// connected and the frame still fits on it; else `None` (caller centers a default).
+pub fn window_bounds(cx: &App) -> Option<(WindowBounds, Option<DisplayId>)> {
+    let frame = get(cx).window.clone()?;
+    let display = match &frame.display {
+        Some(uuid) => cx
+            .displays()
+            .into_iter()
+            .find(|d| d.uuid().is_ok_and(|u| u.to_string() == *uuid))?,
+        None => cx.primary_display()?,
+    };
+    let area = display.bounds().size;
+    let (w, h) = (
+        frame.width.min(f32::from(area.width)),
+        frame.height.min(f32::from(area.height)),
+    );
+    let fits = |pos: f32, len: f32, room: f32| pos > MIN_VISIBLE - len && pos < room - MIN_VISIBLE;
+    if w < 1. || h < 1. || !fits(frame.x, w, f32::from(area.width)) {
+        return None;
+    }
+    let bounds = Bounds::new(point(px(frame.x), px(frame.y)), size(px(w), px(h)));
+    let bounds = if frame.fullscreen {
+        WindowBounds::Fullscreen(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
+    };
+    Some((bounds, Some(display.id())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_fields_load_as_defaults() {
+        let s: Session = serde_json::from_str(r#"{"workspaces":{"1":{"note":7}}}"#).unwrap();
+        assert_eq!(s.window, None);
+        assert_eq!(s.page, None);
+        let view = &s.workspaces[&1];
+        assert_eq!(view.note, Some(7));
+        assert_eq!(view.task_tab, tasks::Status::Todo);
+        assert!(view.expanded.is_empty());
+    }
+
+    #[test]
+    fn round_trips() {
+        let mut s = Session {
+            window: Some(WindowFrame {
+                x: 10.,
+                y: 20.,
+                width: 1200.,
+                height: 800.,
+                fullscreen: true,
+                display: Some("abc".into()),
+            }),
+            page: Some(Page::Notes),
+            workspaces: BTreeMap::new(),
+        };
+        s.workspaces.insert(
+            3,
+            View {
+                task: Some(5),
+                task_full_page: true,
+                task_tab: tasks::Status::FollowUp,
+                task_filter: Some(2),
+                note: Some(9),
+                expanded: vec![1, 4],
+                block: Some("jira".into()),
+            },
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Session>(&json).unwrap(), s);
+    }
+}

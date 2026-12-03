@@ -44,6 +44,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 
 **Workspaces & look**
 - Several workspaces, each a plain folder (a synced folder works too)
+- Picks up where you left off: window position and size, page, open task, note and tabs
 - Light and dark themes from a JSON palette, ambient aurora backdrop, Reduce Motion respected
 
 ## Requirements

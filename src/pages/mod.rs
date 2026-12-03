@@ -20,7 +20,8 @@ pub use tasks::TasksPage;
 
 /// Every top-level page. Add a variant here (and to `MAIN` or `FOOTER`) to add a page;
 /// Notes is reached through the note tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Page {
     Tasks,
     Notes,

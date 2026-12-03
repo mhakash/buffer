@@ -164,6 +164,21 @@ impl NoteTree {
         this
     }
 
+    /// Expanded rows, for the session.
+    pub fn expanded(&self) -> Vec<NoteId> {
+        let mut ids: Vec<NoteId> = self.expanded.iter().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Re-expands saved rows that still exist.
+    pub fn restore_expanded(&mut self, ids: &[NoteId], cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let ids: Vec<NoteId> = ids.iter().copied().filter(|id| store.exists(*id)).collect();
+        self.expanded.extend(ids);
+        cx.notify();
+    }
+
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.active != active {
             self.active = active;
