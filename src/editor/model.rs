@@ -65,6 +65,11 @@ impl Block {
         }
     }
 
+    /// An empty paragraph: one extra blank line.
+    fn is_spacer(&self) -> bool {
+        self.kind == Kind::Paragraph && self.text.is_empty()
+    }
+
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         if text != self.text {
@@ -193,25 +198,37 @@ impl Doc {
             .collect()
     }
 
+    /// Each empty paragraph is one extra blank line: `parse` turns blank lines beyond the one
+    /// Markdown needs between blocks into empty paragraphs, so deliberate spacing is kept (and
+    /// shown) by the rich editor, and written back the same way.
     pub fn to_markdown(&self) -> String {
         let numbers = self.numbers();
         let mut out = String::new();
         let mut prev: Option<&Block> = None;
+        let mut extra = 0;
         for (block, number) in self.blocks.iter().zip(numbers) {
+            if block.is_spacer() {
+                extra += 1;
+                continue;
+            }
             if let Some(prev) = prev {
                 // List items may sit on adjacent lines; anything else needs a blank line or
                 // Markdown would merge it into the block above.
                 let min = usize::from(!(prev.kind.is_list() && block.kind.is_list()));
                 let gap = block.gap.map_or(min, |g| g.max(min));
                 out.push('\n');
-                out.push_str(&"\n".repeat(gap));
+                out.push_str(&"\n".repeat(gap + extra));
             } else if let Some(gap) = block.gap {
-                out.push_str(&"\n".repeat(gap));
+                out.push_str(&"\n".repeat(gap + extra));
+            } else {
+                out.push_str(&"\n".repeat(extra));
             }
+            extra = 0;
             out.push_str(&block.markdown(number));
             prev = Some(block);
         }
         if !self.blocks.is_empty() {
+            out.push_str(&"\n".repeat(extra));
             out.push_str(&self.tail);
         }
         out
@@ -422,7 +439,7 @@ pub fn parse(text: &str) -> Doc {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut doc = Doc::default();
     let mut i = 0;
-    let mut blank = 0;
+    let mut blank: usize = 0;
     while i < lines.len() {
         let line = lines[i].trim_end_matches('\r');
         if line.trim().is_empty() {
@@ -492,15 +509,30 @@ pub fn parse(text: &str) -> Doc {
                 None => (Kind::Paragraph, 0, lines[start..i].join("\n")),
             }
         };
+        // Leading blank lines stay as they are; later ones beyond the first become empty
+        // paragraphs.
+        let (gap, spacers) = if doc.blocks.is_empty() {
+            (blank, 0)
+        } else {
+            (blank.min(1), blank.saturating_sub(1))
+        };
+        for _ in 0..spacers {
+            let spacer = doc.block(Kind::Paragraph, "");
+            doc.blocks.push(spacer);
+        }
         let mut block = doc.block(kind, body);
         block.indent = indent;
         block.src = Some(lines[start..i].join("\n"));
-        block.gap = Some(blank);
+        block.gap = Some(gap);
         doc.blocks.push(block);
         blank = 0;
     }
     if !doc.blocks.is_empty() {
-        doc.tail = "\n".repeat(blank);
+        for _ in 1..blank {
+            let spacer = doc.block(Kind::Paragraph, "");
+            doc.blocks.push(spacer);
+        }
+        doc.tail = "\n".repeat(blank.min(1));
     }
     doc
 }
@@ -826,11 +858,30 @@ mod tests {
             "",
             "one",
             "\n\npara\n\n\n\nafter\n\n",
+            "a\n\n\n\n\nb\n\n\n\n",
+            "- a\n- b\n\n\n- c",
             "---\ntitle: x\n---\n\nbody",
             "```\nunclosed",
         ] {
             assert_eq!(parse(text).to_markdown(), text, "{text:?}");
         }
+    }
+
+    #[test]
+    fn extra_blank_lines_are_empty_paragraphs() {
+        let mut doc = parse("a\n\n\n\nb");
+        assert_eq!(doc.blocks.len(), 4);
+        assert!(doc.blocks[1].text.is_empty() && doc.blocks[2].text.is_empty());
+        // Typing into a spacer turns it into a normal paragraph.
+        doc.blocks[1].set_text("x");
+        assert_eq!(doc.to_markdown(), "a\n\nx\n\n\nb");
+        // A spacer made in the editor survives a save and reload.
+        let mut doc = parse("a\n\nb");
+        let spacer = doc.block(Kind::Paragraph, "");
+        doc.blocks.insert(1, spacer);
+        let text = doc.to_markdown();
+        assert_eq!(text, "a\n\n\nb");
+        assert_eq!(parse(&text).blocks.len(), 3);
     }
 
     #[test]

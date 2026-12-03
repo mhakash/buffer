@@ -57,6 +57,7 @@ the file stays yours.
 | `/` in an empty block | Block menu with its own search field (type to filter, ↑↓/Tab Enter; Esc, a space or no match puts `/…` back as text; Backspace on an empty search drops the `/`); also the + handle on hover |
 | `# ` `## ` `### ` · `- ` · `1. ` · `[] ` · `> ` · ```` ``` ```` · `---` | Turn the block into heading · bullet · numbered · to-do · quote · code · divider |
 | Enter / ⇧Enter | New block (lists continue; Enter on an empty item leaves the list) / line break |
+| Extra blank lines | Blank lines beyond the one Markdown needs between blocks show as empty text blocks in Rich text (Enter on an empty line adds one) and are saved as extra blank lines |
 | Backspace at start | Turn into text, then join with the block above |
 | ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
 | ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link (⌘K on a link edits its title and URL; pasting a URL over selected text links it). Selecting text also shows a toolbar with the same actions. A format applies to the whole selection (removed only if all of it has it already); overlaps merge and spaces stay outside the markers |
