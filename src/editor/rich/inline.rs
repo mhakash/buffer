@@ -202,11 +202,18 @@ impl Inline {
 
 /// Finds matched marker pairs and backslash escapes (the `\` bytes to hide).
 fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
+    let (spans, escapes, _) = scan_all(src);
+    (spans, escapes)
+}
+
+/// `scan`, plus the images (`![…](…)`), which stay as typed.
+pub(super) fn scan_all(src: &str) -> (Vec<Span>, Vec<Range<usize>>, Vec<Range<usize>>) {
+    let mut images = Vec::new();
     let b = src.as_bytes();
     let mut spans = Vec::new();
     let mut escapes = Vec::new();
-    // Open emphasis markers: (byte, length, position).
-    let mut open: Vec<(u8, usize, usize)> = Vec::new();
+    // Open emphasis markers.
+    let mut open: Vec<Opener> = Vec::new();
     // Links being read: `[` position and where the rest lies.
     let mut links: Vec<(usize, LinkTarget)> = Vec::new();
     let mut i = 0;
@@ -240,53 +247,67 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
                 let next = src[i + run..].chars().next().unwrap_or(' ');
                 let can_open = !next.is_whitespace() && (c != b'_' || !prev.is_alphanumeric());
                 let can_close = !prev.is_whitespace() && (c != b'_' || !next.is_alphanumeric());
-                let tokens: &[usize] = match (c, run) {
-                    (b'~', 2) => &[2],
-                    (b'~', _) => &[],
-                    (_, 1) => &[1],
-                    (_, 2) => &[2],
-                    // `***x***`: bold outside, italic inside.
-                    (_, 3) if can_close && has_open(&open, c, 1) => &[1, 2],
-                    (_, 3) => &[2, 1],
-                    _ => &[],
-                };
+                // Strikethrough is exactly `~~`. `*`/`_` runs of any length close what they can,
+                // innermost opener first and taking from its inner end, as CommonMark does
+                // (`***a** b*` is italic around bold); what's left opens.
+                let mut remaining = if c == b'~' && run != 2 { 0 } else { run };
                 let mut at = i;
-                for &len in tokens {
-                    let matched = can_close
-                        .then(|| open.iter().rposition(|&(oc, ol, _)| oc == c && ol == len))
-                        .flatten();
-                    if let Some(k) = matched {
-                        let (_, _, pos) = open[k];
-                        open.truncate(k);
-                        spans.push(Span {
-                            open: pos..pos + len,
-                            close: at..at + len,
-                            marks: match (c, len) {
-                                (b'~', _) => Marks {
-                                    strike: true,
-                                    ..Marks::default()
-                                },
-                                (_, 2) => Marks {
-                                    bold: true,
-                                    ..Marks::default()
-                                },
-                                _ => Marks {
-                                    italic: true,
-                                    ..Marks::default()
-                                },
-                            },
-                            target: 0..0,
-                        });
-                    } else if can_open {
-                        open.push((c, len, at));
+                while remaining > 0 && can_close {
+                    let Some(k) = open.iter().rposition(|o| {
+                        // The rule of 3: a run that could open and close doesn't pair with
+                        // one whose length sums with it to a multiple of 3.
+                        let both = can_open || o.both;
+                        let three = (o.run + run) % 3 == 0 && !(o.run % 3 == 0 && run % 3 == 0);
+                        o.c == c && !(both && three)
+                    }) else {
+                        break;
+                    };
+                    open.truncate(k + 1);
+                    let o = &mut open[k];
+                    let len = if remaining >= 2 && o.count >= 2 { 2 } else { 1 };
+                    let start = o.pos + o.count - len;
+                    o.count -= len;
+                    if o.count == 0 {
+                        open.pop();
                     }
+                    spans.push(Span {
+                        open: start..start + len,
+                        close: at..at + len,
+                        marks: match (c, len) {
+                            (b'~', _) => Marks {
+                                strike: true,
+                                ..Marks::default()
+                            },
+                            (_, 2) => Marks {
+                                bold: true,
+                                ..Marks::default()
+                            },
+                            _ => Marks {
+                                italic: true,
+                                ..Marks::default()
+                            },
+                        },
+                        target: 0..0,
+                    });
                     at += len;
+                    remaining -= len;
+                }
+                if can_open && remaining > 0 {
+                    open.push(Opener {
+                        c,
+                        count: remaining,
+                        pos: at,
+                        run,
+                        both: can_close,
+                    });
                 }
                 i += run;
             }
             b'!' if b.get(i + 1) == Some(&b'[') => {
                 // Images stay as typed.
-                i = link_target(b, i + 1).map_or(i + 2, |t| t.end);
+                let end = link_target(b, i + 1).map_or(i + 2, |t| t.end);
+                images.push(i..end);
+                i = end;
             }
             b'[' => {
                 if let Some(t) = link_target(b, i) {
@@ -298,7 +319,7 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
                 Some(&(start, ref t)) if t.close == i => {
                     let (end, target) = (t.end, t.target.clone());
                     links.pop();
-                    open.retain(|&(_, _, pos)| pos < start);
+                    open.retain(|o| o.pos < start);
                     spans.push(Span {
                         open: start..start + 1,
                         close: i..end,
@@ -331,15 +352,11 @@ fn scan(src: &str) -> (Vec<Span>, Vec<Range<usize>>) {
         }
     }
     spans.sort_by_key(|s| s.open.start);
-    (spans, escapes)
+    (spans, escapes, images)
 }
 
 fn run_len(b: &[u8], i: usize) -> usize {
     b[i..].iter().take_while(|&&c| c == b[i]).count()
-}
-
-fn has_open(open: &[(u8, usize, usize)], c: u8, len: usize) -> bool {
-    open.iter().any(|&(oc, ol, _)| oc == c && ol == len)
 }
 
 /// Next run of exactly `len` bytes `c` at or after `from`.
@@ -357,6 +374,18 @@ fn find_run(b: &[u8], from: usize, c: u8, len: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// An emphasis marker waiting for its closer.
+struct Opener {
+    c: u8,
+    /// Marker characters of the run still unmatched (closers take from the inner end).
+    count: usize,
+    pos: usize,
+    /// Length of the whole run it came from.
+    run: usize,
+    /// That run could also close.
+    both: bool,
 }
 
 /// Where a `[label](target)` starting at `[` lies.

@@ -59,7 +59,7 @@ the file stays yours.
 | Enter / ⇧Enter | New block (lists continue; Enter on an empty item leaves the list) / line break |
 | Backspace at start | Turn into text, then join with the block above |
 | ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
-| ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link (⌘K on a link edits its title and URL; pasting a URL over selected text links it) |
+| ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link (⌘K on a link edits its title and URL; pasting a URL over selected text links it). Selecting text also shows a toolbar with the same actions. A format applies to the whole selection (removed only if all of it has it already); overlaps merge and spaces stay outside the markers |
 | ⌘Enter in code | Leave the code block |
 | Esc while editing · ⇧↑/⇧↓ at a block's edge | Select the block (then ↑↓ move, ⇧↑↓ extend, Enter edits, Esc leaves) |
 | Drag inside a block (not being edited) | Select its text as shown, ⌘C copies it; a plain click edits the block |

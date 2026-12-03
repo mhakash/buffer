@@ -160,6 +160,7 @@ impl BlockEditor {
         let subscriptions = vec![
             cx.subscribe_in(&input, window, Self::on_input_event),
             cx.subscribe_in(&input, window, Self::on_edit_link),
+            cx.subscribe_in(&input, window, Self::on_format),
             cx.subscribe_in(&link_title, window, Self::on_link_input_event),
             cx.subscribe_in(&link_url, window, Self::on_link_input_event),
             // Caret and selection changes repaint the block (the input isn't a view).

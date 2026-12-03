@@ -6,16 +6,16 @@ use std::ops::Range;
 
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, Theme, h_flex, tooltip::Tooltip};
 use gpui_kit::{
-    AnyElement, App, Bounds, ClipboardItem, ElementId, ElementInputHandler, Entity, FontStyle,
-    FontWeight, HighlightStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, SharedString,
-    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText, UnderlineStyle, Window,
-    anchored, assets::IconName, canvas, deferred, div, fill, point, prelude::FluentBuilder, px,
-    size,
+    Anchor, AnyElement, App, Bounds, ClipboardItem, CursorStyle, ElementId, ElementInputHandler,
+    Entity, FontStyle, FontWeight, HighlightStyle, HitboxBehavior, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
+    RenderOnce, SharedString, StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText,
+    TextLayout, UnderlineStyle, Window, anchored, assets::IconName, canvas, deferred, div, fill,
+    point, prelude::FluentBuilder, px, size,
 };
 
 use super::inline::Marks;
-use super::state::RichTextState;
+use super::state::{Format, RichTextState};
 
 const CARET_W: f32 = 2.;
 
@@ -37,11 +37,94 @@ impl RichText {
 pub fn rich_text_view(source: &str, theme: &Theme) -> impl IntoElement + use<> {
     let inline = super::inline::Inline::parse(source);
     let (runs, fonts) = highlights(&inline.display, &inline.styles, None, theme);
-    div().relative().w_full().child(
-        StyledText::new(inline.display)
-            .with_highlights(runs)
-            .with_font_family_overrides(fonts),
+    let links = link_ranges(&inline.styles);
+    let styled = StyledText::new(inline.display.clone())
+        .with_highlights(runs)
+        .with_font_family_overrides(fonts);
+    let layout = styled.layout().clone();
+    div()
+        .relative()
+        .w_full()
+        .child(styled)
+        .child(link_cursor(layout, inline.display, links, false))
+}
+
+fn link_ranges(styles: &[(Range<usize>, Marks)]) -> Vec<Range<usize>> {
+    styles
+        .iter()
+        .filter(|(_, m)| m.link)
+        .map(|(r, _)| r.clone())
+        .collect()
+}
+
+/// A pointing-hand cursor over links. While editing (`with_cmd`) a plain click places the
+/// caret, so the hand shows only with ⌘ held (⌘-click opens).
+fn link_cursor(
+    layout: TextLayout,
+    display: String,
+    links: Vec<Range<usize>>,
+    with_cmd: bool,
+) -> impl IntoElement {
+    canvas(
+        move |_, window, _| {
+            link_boxes(&layout, &display, &links)
+                .into_iter()
+                .map(|b| window.insert_hitbox(b, HitboxBehavior::Normal))
+                .collect::<Vec<_>>()
+        },
+        move |_, hitboxes, window, cx| {
+            if hitboxes.is_empty() {
+                return;
+            }
+            if with_cmd && !window.modifiers().secondary(cx) {
+                return;
+            }
+            for hitbox in &hitboxes {
+                window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+            }
+        },
     )
+    .absolute()
+    .size_full()
+}
+
+/// Where the link text is drawn: one box per link per visual line.
+fn link_boxes(layout: &TextLayout, display: &str, links: &[Range<usize>]) -> Vec<Bounds<Pixels>> {
+    let lh = layout.line_height();
+    let mut out = Vec::new();
+    for range in links {
+        let mut start: Option<Point<Pixels>> = None;
+        let mut last: Option<Point<Pixels>> = None;
+        let ends = display[range.clone()]
+            .char_indices()
+            .map(|(i, c)| range.start + i + c.len_utf8());
+        for (d, end) in std::iter::once(range.start).chain(ends.clone()).zip(ends) {
+            let (Some(a), Some(b)) = (layout.position_for_index(d), layout.position_for_index(end))
+            else {
+                continue;
+            };
+            // The character ends on the next line (wrapped): close this line's box.
+            let b = if b.y != a.y {
+                point(a.x + lh * 0.5, a.y)
+            } else {
+                b
+            };
+            match start {
+                Some(s) if s.y == a.y => {}
+                _ => {
+                    if let (Some(s), Some(l)) = (start, last) {
+                        out.push(Bounds::new(s, size(l.x - s.x, lh)));
+                    }
+                    start = Some(a);
+                }
+            }
+            last = Some(b);
+        }
+        if let (Some(s), Some(l)) = (start, last) {
+            out.push(Bounds::new(s, size(l.x - s.x, lh)));
+        }
+    }
+    out
 }
 
 impl RenderOnce for RichText {
@@ -71,11 +154,18 @@ impl RenderOnce for RichText {
             .with_highlights(highlights)
             .with_font_family_overrides(fonts);
         let layout = styled.layout().clone();
+        let links = link_ranges(&state.inline.styles);
+        let display_for_links = state.display().to_string();
         let card = focus
             .is_focused(window)
             .then(|| state.link_card())
             .flatten()
             .map(|(url, bare, at)| link_card(&self.state, url, bare, at, &theme));
+        let bar = focus
+            .is_focused(window)
+            .then(|| state.format_bar())
+            .flatten()
+            .map(|(marks, at)| format_bar(&self.state, marks, at, &theme));
         self.state
             .update(cx, |s, _| s.layout = Some((layout.clone(), display)));
 
@@ -89,6 +179,9 @@ impl RenderOnce for RichText {
             .w_full()
             .key_context("Input")
             .track_focus(&focus)
+            // Redraw when ⌘ goes down or up, so the cursor over a link follows it (the event
+            // only reaches the focus path, so it's here, not on the link overlay).
+            .on_modifiers_changed(|_, window, _| window.refresh())
             .cursor_text()
             .on_action(window.listener_for(s, RichTextState::backspace))
             .on_action(window.listener_for(s, RichTextState::delete))
@@ -143,6 +236,7 @@ impl RenderOnce for RichText {
                 .size_full(),
             )
             .child(styled)
+            .child(link_cursor(layout.clone(), display_for_links, links, true))
             // On top: the caret, platform text input and drag-selection.
             .child(
                 canvas(
@@ -159,7 +253,84 @@ impl RenderOnce for RichText {
                 .size_full(),
             )
             .children(card)
+            .children(bar)
     }
+}
+
+/// Floats above selected text, like Notion: bold, italic, strikethrough, code and link, each
+/// lit when it covers the whole selection. Acts on mouse down without taking focus.
+fn format_bar(
+    state: &Entity<RichTextState>,
+    marks: Marks,
+    at: Point<Pixels>,
+    theme: &Theme,
+) -> AnyElement {
+    let (hover, lit, muted) = (theme.secondary, theme.primary, theme.muted_foreground);
+    let button = |format: Format, tip: &'static str, active: bool| {
+        let state = state.clone();
+        let glyph = match format {
+            Format::Link => Icon::new(IconName::Link).xsmall().into_any_element(),
+            Format::Bold => div()
+                .font_weight(FontWeight::BOLD)
+                .child("B")
+                .into_any_element(),
+            Format::Italic => div().italic().child("I").into_any_element(),
+            Format::Strike => div().line_through().child("S").into_any_element(),
+            Format::Code => div()
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(11.))
+                .child("<>")
+                .into_any_element(),
+        };
+        div()
+            .id(ElementId::Name(format!("format-{format:?}").into()))
+            .flex_none()
+            .h_6()
+            .min_w_6()
+            .px_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .text_color(if active { lit } else { muted })
+            .hover(move |s| s.bg(hover))
+            .child(glyph)
+            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+            .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                state.update(cx, |_, cx| cx.emit(format));
+            })
+    };
+    let body = h_flex()
+        .id("format-bar")
+        .occlude()
+        .gap_0p5()
+        .p_0p5()
+        .rounded_lg()
+        .bg(theme.popover)
+        .border_1()
+        .border_color(theme.border)
+        .shadow_md()
+        .text_size(px(13.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::NORMAL)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(button(Format::Bold, "Bold  ⌘B", marks.bold))
+        .child(button(Format::Italic, "Italic  ⌘I", marks.italic))
+        .child(button(Format::Strike, "Strikethrough  ⌘⇧X", marks.strike))
+        .child(button(Format::Code, "Code  ⌘E", marks.code))
+        .child(div().w(px(1.)).h_4().mx_0p5().bg(theme.border))
+        .child(button(Format::Link, "Link  ⌘K", marks.link));
+    deferred(
+        anchored()
+            .anchor(Anchor::BottomLeft)
+            .position(at)
+            .snap_to_window_with_margin(px(8.))
+            .child(body),
+    )
+    .with_priority(1)
+    .into_any_element()
 }
 
 /// Floats under the link holding the caret, like Notion: its URL (click to open), edit (⌘K),

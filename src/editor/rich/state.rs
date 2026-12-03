@@ -83,6 +83,18 @@ pub struct EditLink;
 
 impl EventEmitter<EditLink> for RichTextState {}
 
+/// A button on the selection toolbar was pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Bold,
+    Italic,
+    Strike,
+    Code,
+    Link,
+}
+
+impl EventEmitter<Format> for RichTextState {}
+
 /// A link (or text to become one) to edit in the link editor.
 pub struct LinkTarget {
     /// Source range replaced on save.
@@ -443,6 +455,41 @@ impl RichTextState {
             .filter(|span| span.open.start < s && s < span.close.end)?;
         let url = inline::target_url(&self.source, &span);
         Some((span, url))
+    }
+
+    /// Formatting toolbar over selected text, once the selection is made: (marks on all of
+    /// it, where the toolbar's bottom-left goes in window coordinates).
+    pub(super) fn format_bar(&self) -> Option<(inline::Marks, Point<Pixels>)> {
+        if self.plain || self.sel.is_empty() || self.selecting || self.inline.revealed {
+            return None;
+        }
+        let at = self.position_of(self.sel.start)?;
+        let sel = self.sel.clone();
+        let marks_at = |d: usize| {
+            self.inline
+                .styles
+                .iter()
+                .find(|(r, _)| r.contains(&d))
+                .map(|(_, m)| *m)
+                .unwrap_or_default()
+        };
+        // Spaces don't carry emphasis at a run's edges, so they don't count (as when toggling).
+        let display = self.display();
+        let all = sel
+            .clone()
+            .filter(|d| display.is_char_boundary(*d))
+            .filter(|d| !display[*d..].starts_with(char::is_whitespace))
+            .fold(None, |acc: Option<inline::Marks>, d| {
+                let m = marks_at(d);
+                Some(acc.map_or(m, |a| inline::Marks {
+                    bold: a.bold && m.bold,
+                    italic: a.italic && m.italic,
+                    code: a.code && m.code,
+                    strike: a.strike && m.strike,
+                    link: a.link || m.link,
+                }))
+            });
+        Some((all.unwrap_or_default(), point(at.x, at.y - px(6.))))
     }
 
     /// Link card under the link holding the caret: (URL, a bare URL, where the card goes in

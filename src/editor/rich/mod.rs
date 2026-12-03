@@ -4,12 +4,14 @@
 //! | File | Concern |
 //! |---|---|
 //! | `inline` | Markdown ⇄ shown text: hidden markers, styles, offset mapping, balanced split (pure, tested) |
+//! | `format` | toggling bold/italic/strike/code on a range: per-character marks written back as clean Markdown (pure, tested) |
 //! | `state` | `RichTextState`: text, selection, editing actions, undo, platform text input |
 //! | `element` | `RichText`: draws it (text, selection, caret) and takes the mouse |
 
 mod element;
+pub mod format;
 pub mod inline;
 mod state;
 
 pub use element::{RichText, rich_text_view};
-pub use state::{EditLink, RichTextState};
+pub use state::{EditLink, Format, RichTextState};

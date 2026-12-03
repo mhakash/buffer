@@ -3,11 +3,15 @@
 //! `cx.stop_propagation()` when they take a key; otherwise the textarea gets it.
 
 use gpui_kit::component::input::Enter;
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Entity, Window};
 
 use super::{
     BlockEditor, Caret,
     model::{self, Kind},
+    rich::{
+        Format, RichTextState,
+        format::{self, Mark},
+    },
     selection::Selection,
     slash::slash_query,
 };
@@ -469,11 +473,44 @@ impl BlockEditor {
             return;
         }
         let text = self.text(cx);
-        let (new, sel) = model::toggle_mark(&text, self.input.read(cx).selected_range(), marker);
+        let range = self.input.read(cx).selected_range();
+        let mark = match marker {
+            "**" => Mark::Bold,
+            "_" => Mark::Italic,
+            "~~" => Mark::Strike,
+            _ => Mark::Code,
+        };
+        // A selection is reformatted as a whole (clean Markdown, nothing left over); a caret
+        // gets an empty pair to type into.
+        let (new, sel) = if range.is_empty() {
+            model::toggle_mark(&text, range, marker)
+        } else {
+            match format::toggle(&text, range, mark) {
+                Some(done) => done,
+                None => return,
+            }
+        };
         self.input.update(cx, |input, cx| {
             input.replace_all(new, window, cx);
             input.set_selected_range(sel, cx);
         });
+    }
+
+    /// A selection toolbar button: the same as its shortcut.
+    pub(super) fn on_format(
+        &mut self,
+        _: &Entity<RichTextState>,
+        format: &Format,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match format {
+            Format::Bold => self.toggle_mark("**", window, cx),
+            Format::Italic => self.toggle_mark("_", window, cx),
+            Format::Strike => self.toggle_mark("~~", window, cx),
+            Format::Code => self.toggle_mark("`", window, cx),
+            Format::Link => self.link(window, cx),
+        }
     }
 
     /// ⌘K: the link editor, on the link at the caret or the selection.
