@@ -10,6 +10,8 @@
 | `make test` | Unit tests |
 | `make icon` | Regenerates `assets/AppIcon.icns` from `scripts/make_icon.swift` |
 | `BUFFER_DATA_DIR=/tmp/wd cargo run` | Debug build against a throwaway data folder |
+| `scripts/demo/seed.py DIR` | Fills an empty folder with demo tasks, notes, a custom block and focus history (dates relative to today) |
+| `scripts/demo/screenshots.sh` | Regenerates the README screenshots in `docs/screenshots/` from that demo data (needs Screen Recording for your terminal) |
 
 macOS needs only the Xcode Command Line Tools: gpui-kit enables GPUI's `runtime_shaders`, which
 compiles Metal shaders at startup instead of requiring the full Xcode `metal` compiler.
@@ -25,8 +27,8 @@ copies = two Dock icons). Re-run it after any code change. The Dock pin and your
 updates; pin once with right-click on the Dock icon → Options → Keep in Dock. The rename from
 Workdesk is the exception: the old app is removed, so pin Buffer once.
 
-Bump `version` in `Cargo.toml` with each feature; it shows in the status bar and the app's
-Info.plist.
+Bump `version` in `Cargo.toml` with each change (rule in [AGENTS.md](../AGENTS.md)); it shows
+under the Settings title and in the app's Info.plist.
 
 ## Themes
 

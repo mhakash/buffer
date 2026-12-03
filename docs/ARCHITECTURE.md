@@ -25,7 +25,7 @@ components/    thin fn wrappers over kit components + icon Assets; fx.rs = glow/
 files.rs      files in content are plain Markdown links (no index): copy/create/rename next to the note, `local_links` reads them back; editor/files.rs = `/upload` `/link` `/txt` + Finder drops; components/file_editor.rs = text-file dialog; local link clicks go through `markdown::open_link`
 net.rs        HttpClient for GPUI (ureq on a thread); without it remote images never load
 themes/       buffer.json: light + dark palettes (hot-reloaded in debug builds)
-scripts/      icon generation, .app bundling, install; ui/ = window/mouse/recording helpers for checking the UI
+scripts/      icon generation, .app bundling, install; ui/ = window/mouse/recording helpers for checking the UI; demo/ = demo data seed + README screenshots
 bacon.toml    `make dev` rebuild/relaunch job
 ```
 

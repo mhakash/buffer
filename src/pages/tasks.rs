@@ -1142,6 +1142,7 @@ impl TasksPage {
         let badge = |icon: IconName, label: String| {
             h_flex()
                 .flex_none()
+                .ml_3()
                 .gap_1()
                 .text_xs()
                 .text_color(muted)
@@ -1151,51 +1152,76 @@ impl TasksPage {
         let (sub_done, sub_total) = task.todo_progress();
         let links = task.web_links();
         let today = Local::now().date_naive();
-        // Title wins the space: badges and tags shrink and clip before it truncates.
-        let badges = h_flex()
+        // Title wins the space: badges and tags give way before it truncates, and a badge that
+        // doesn't fit hides whole instead of showing a sliver. An invisible one-line copy sizes
+        // the box (it shrinks like any flex item); the visible copy, laid over it, wraps badges
+        // that don't fit onto a clipped second line. Its empty first item (full height, so the
+        // second line starts below it) lets even the first badge wrap. (A wrapping box alone is
+        // sized at its min-content width here, so it would wrap too early.)
+        let badge_line = || {
+            h_flex()
+                .h(px(BADGE_H))
+                .child(div().h(px(BADGE_H)))
+                .when_some(task.due.filter(|_| !done), |this, due| {
+                    let color = if task.is_overdue(today) {
+                        theme.danger
+                    } else if due == today {
+                        theme.warning
+                    } else {
+                        muted
+                    };
+                    this.child(
+                        h_flex()
+                            .flex_none()
+                            .ml_3()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(color)
+                            .child(Icon::new(IconName::Calendar).xsmall().text_color(color))
+                            .child(due_label(due, today)),
+                    )
+                })
+                .when(sub_total > 0, |this| {
+                    this.child(badge(
+                        IconName::ListChecks,
+                        format!("{sub_done}/{sub_total}"),
+                    ))
+                })
+                .when(!links.is_empty(), |this| {
+                    let label = match links.as_slice() {
+                        [only] => classify(only).label,
+                        many => many.len().to_string(),
+                    };
+                    this.child(badge(IconName::Link, label))
+                })
+                .when(!task.notes.trim().is_empty(), |this| {
+                    this.child(
+                        div()
+                            .flex_none()
+                            .ml_3()
+                            .child(Icon::new(IconName::NotebookPen).xsmall().text_color(muted)),
+                    )
+                })
+        };
+        let badges = div()
+            .relative()
             .min_w_0()
+            .h(px(BADGE_H))
             .overflow_hidden()
-            .gap_3()
-            .when_some(task.due.filter(|_| !done), |this, due| {
-                let color = if task.is_overdue(today) {
-                    theme.danger
-                } else if due == today {
-                    theme.warning
-                } else {
-                    muted
-                };
-                this.child(
-                    h_flex()
-                        .gap_1()
-                        .text_xs()
-                        .text_color(color)
-                        .child(Icon::new(IconName::Calendar).xsmall().text_color(color))
-                        .child(due_label(due, today)),
-                )
-            })
-            .when(sub_total > 0, |this| {
-                this.child(badge(
-                    IconName::ListChecks,
-                    format!("{sub_done}/{sub_total}"),
-                ))
-            })
-            .when(!links.is_empty(), |this| {
-                let label = match links.as_slice() {
-                    [only] => classify(only).label,
-                    many => many.len().to_string(),
-                };
-                this.child(badge(IconName::Link, label))
-            })
-            .when(!task.notes.trim().is_empty(), |this| {
-                this.child(Icon::new(IconName::NotebookPen).xsmall().text_color(muted))
-            });
+            .child(badge_line().flex_none().opacity(0.))
+            .child(
+                badge_line()
+                    .absolute()
+                    .inset_0()
+                    .flex_wrap()
+                    .content_start(),
+            );
         let row = row
             .child(
                 h_flex()
                     .id(("open", id))
                     .flex_1()
                     .min_w(px(TITLE_MIN_W))
-                    .gap_3()
                     .cursor_pointer()
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenTask(id))))
                     .child(
@@ -1274,6 +1300,8 @@ impl TasksPage {
 
 /// Width a task title keeps before row badges and tags give way.
 const TITLE_MIN_W: f32 = 160.;
+/// One line of badges (due, checklist, links, notes) beside a task title.
+const BADGE_H: f32 = 16.;
 
 impl EventEmitter<OpenTask> for TasksPage {}
 

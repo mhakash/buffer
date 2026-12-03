@@ -18,6 +18,35 @@ stays readable and yours.
 It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Zed editor) via
 [GPUI Kit](https://gpui-kit.com), so it starts instantly and stays light.
 
+<p align="center">
+  <img src="docs/screenshots/tasks.png" alt="Tasks with the detail panel open">
+</p>
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/notes.png" alt="A note with sub-pages, a table and a custom block"></td>
+    <td><img src="docs/screenshots/diagram.png" alt="A note with a Mermaid diagram and nested checklists"></td>
+  </tr>
+  <tr>
+    <td align="center">Notes with sub-pages, tables and a custom block</td>
+    <td align="center">Mermaid diagrams and nested checklists</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/blocks.png" alt="Custom block editor"></td>
+    <td><img src="docs/screenshots/focus.png" alt="Focus timer"></td>
+  </tr>
+  <tr>
+    <td align="center">Custom blocks run your own scripts</td>
+    <td align="center">Pomodoro focus timer</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/tasks-light.png" alt="Tasks in the light theme"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Light theme</td>
+  </tr>
+</table>
+
 ## Features
 
 **Tasks**
