@@ -47,7 +47,8 @@ pub enum DetailEvent {
 #[derive(Clone)]
 pub struct ResizePanel;
 
-struct ResizeGhost;
+/// Empty drag preview shared by the resize edges.
+pub struct ResizeGhost;
 
 impl Render for ResizeGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

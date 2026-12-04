@@ -22,10 +22,17 @@ pub struct Prefs {
     /// Sidebar hidden (⌘\); the page takes the whole window.
     #[serde(default)]
     pub sidebar_hidden: bool,
+    /// Sidebar width (px), set by dragging its right edge.
+    #[serde(default = "sidebar_width")]
+    pub sidebar_width: f32,
 }
 
 fn detail_width() -> f32 {
     crate::pages::PANEL_DEFAULT_W
+}
+
+fn sidebar_width() -> f32 {
+    crate::workspace::SIDEBAR_DEFAULT_W
 }
 
 fn yes() -> bool {
@@ -39,6 +46,7 @@ impl Default for Prefs {
             ambient: true,
             detail_width: detail_width(),
             sidebar_hidden: false,
+            sidebar_width: sidebar_width(),
         }
     }
 }
@@ -57,6 +65,11 @@ pub fn get(cx: &App) -> &Prefs {
 /// Live-updates the panel width while dragging; [`save`] persists it on drop.
 pub fn set_detail_width(cx: &mut App, width: f32) {
     cx.global_mut::<Prefs>().detail_width = width;
+}
+
+/// Live-updates the sidebar width while dragging; [`save`] persists it on drop.
+pub fn set_sidebar_width(cx: &mut App, width: f32) {
+    cx.global_mut::<Prefs>().sidebar_width = width;
 }
 
 pub fn save(cx: &App) {
@@ -82,5 +95,6 @@ mod tests {
         assert_eq!(prefs.appearance, Appearance::Light);
         assert!(prefs.ambient);
         assert!(!prefs.sidebar_hidden);
+        assert_eq!(prefs.sidebar_width, crate::workspace::SIDEBAR_DEFAULT_W);
     }
 }

@@ -14,7 +14,7 @@ pub use note_tree::{NoteTree, ROW_H as TREE_ROW_H, TreeEvent};
 pub use notes::NotesPage;
 pub use settings::SettingsPage;
 pub use task_detail::{
-    DetailEvent, OpenTask, PANEL_DEFAULT_W, PANEL_MIN_W, ResizePanel, TaskDetail,
+    DetailEvent, OpenTask, PANEL_DEFAULT_W, PANEL_MIN_W, ResizeGhost, ResizePanel, TaskDetail,
 };
 pub use tasks::TasksPage;
 

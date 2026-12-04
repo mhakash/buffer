@@ -24,7 +24,7 @@ use crate::{
     focus::FocusTimer,
     pages::{
         BlocksPage, DetailEvent, FocusPage, NoteTree, NotesPage, OpenTask, PANEL_MIN_W, Page,
-        ResizePanel, SettingsPage, TaskDetail, TasksPage, TreeEvent,
+        ResizeGhost, ResizePanel, SettingsPage, TaskDetail, TasksPage, TreeEvent,
     },
     prefs, session,
     tasks::TaskStore,
@@ -32,9 +32,12 @@ use crate::{
 };
 
 const ROW_H: f32 = crate::pages::TREE_ROW_H;
-const SIDEBAR_W: f32 = 224.;
-/// Room the sidebar takes from the content when shown (`ml_2` + width).
-const SIDEBAR_SPACE: f32 = SIDEBAR_W + 8.;
+/// Sidebar width bounds; the user drags the right edge between them.
+pub const SIDEBAR_DEFAULT_W: f32 = 224.;
+const SIDEBAR_MIN_W: f32 = 180.;
+const SIDEBAR_MAX_W: f32 = 420.;
+/// Sidebar's left margin (`ml_2`).
+const SIDEBAR_MARGIN: f32 = 8.;
 /// The list keeps at least this much room before the detail panel floats over it instead.
 const MIN_CONTENT_W: f32 = 480.;
 /// Right/bottom margin around the detail panel (`mr_3`).
@@ -551,8 +554,9 @@ impl Workspace {
         }
 
         v_flex()
+            .relative()
             .flex_none()
-            .w(px(SIDEBAR_W))
+            .w(px(sidebar_width(cx)))
             .ml_2()
             .mb_2()
             .p_1p5()
@@ -568,11 +572,55 @@ impl Workspace {
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
             .child(div().h_px().mx_1p5().my_1().bg(theme.border))
             .children(footer)
+            // Drag the right edge to resize; straddles the border so it doesn't cover the
+            // tree's hover actions.
+            .child(
+                div()
+                    .id("sidebar-resize")
+                    .group("sidebar-resize")
+                    .absolute()
+                    .top_3()
+                    .bottom_3()
+                    .right(px(-5.))
+                    .w(px(8.))
+                    .flex()
+                    .justify_center()
+                    .cursor_col_resize()
+                    .child(
+                        div()
+                            .w(px(2.))
+                            .h_full()
+                            .rounded_full()
+                            .bg(theme.primary.opacity(0.35))
+                            .opacity(0.)
+                            .group_hover("sidebar-resize", |s| s.opacity(1.)),
+                    )
+                    .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| ResizeGhost)),
+            )
     }
 }
 
+/// Drag payload of the sidebar's resize edge; `Workspace` tracks the move.
+#[derive(Clone)]
+struct ResizeSidebar;
+
 fn toggle_sidebar(cx: &mut gpui_kit::App) {
     prefs::update(cx, |p| p.sidebar_hidden = !p.sidebar_hidden);
+}
+
+fn sidebar_width(cx: &gpui_kit::App) -> f32 {
+    prefs::get(cx)
+        .sidebar_width
+        .clamp(SIDEBAR_MIN_W, SIDEBAR_MAX_W)
+}
+
+/// Room the sidebar takes from the content (margin + width; 0 when hidden).
+fn sidebar_space(cx: &gpui_kit::App) -> f32 {
+    if prefs::get(cx).sidebar_hidden {
+        0.
+    } else {
+        SIDEBAR_MARGIN + sidebar_width(cx)
+    }
 }
 
 /// Window root: the drifting backdrop and the workspace as sibling views. `Workspace` is cached,
@@ -639,7 +687,7 @@ impl Render for Workspace {
         let own_panes = self.active.owns_panes();
         let viewport_w = f32::from(window.viewport_size().width);
         let sidebar = !prefs::get(cx).sidebar_hidden;
-        let sidebar_w = if sidebar { SIDEBAR_SPACE } else { 0. };
+        let sidebar_w = sidebar_space(cx);
         let panel_w = clamp_panel_width(prefs::get(cx).detail_width, viewport_w, sidebar_w);
         // Dock the panel beside the page only if the page keeps room to breathe.
         let docked = viewport_w >= sidebar_w + MIN_CONTENT_W + panel_w + EDGE;
@@ -708,12 +756,7 @@ impl Render for Workspace {
                 |_, event: &DragMoveEvent<ResizePanel>, window, cx| {
                     let viewport_w = f32::from(window.viewport_size().width);
                     let width = viewport_w - f32::from(event.event.position.x) - EDGE;
-                    let sidebar_w = if prefs::get(cx).sidebar_hidden {
-                        0.
-                    } else {
-                        SIDEBAR_SPACE
-                    };
-                    let width = clamp_panel_width(width, viewport_w, sidebar_w);
+                    let width = clamp_panel_width(width, viewport_w, sidebar_space(cx));
                     if (prefs::get(cx).detail_width - width).abs() >= 1. {
                         prefs::set_detail_width(cx, width);
                         cx.notify();
@@ -721,6 +764,18 @@ impl Render for Workspace {
                 },
             ))
             .on_drop::<ResizePanel>(|_, _, cx| prefs::save(cx))
+            // Dragging the sidebar's right edge: same, from the left.
+            .on_drag_move::<ResizeSidebar>(cx.listener(
+                |_, event: &DragMoveEvent<ResizeSidebar>, _, cx| {
+                    let width = (f32::from(event.event.position.x) - SIDEBAR_MARGIN)
+                        .clamp(SIDEBAR_MIN_W, SIDEBAR_MAX_W);
+                    if (prefs::get(cx).sidebar_width - width).abs() >= 1. {
+                        prefs::set_sidebar_width(cx, width);
+                        cx.notify();
+                    }
+                },
+            ))
+            .on_drop::<ResizeSidebar>(|_, _, cx| prefs::save(cx))
             .relative()
             .size_full()
             .overflow_hidden()
