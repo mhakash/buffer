@@ -71,6 +71,9 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 **Focus**
 - Pomodoro timer with breaks, chime and a session log; start it from anywhere with ⌘⇧F
 
+**Agents**
+- MCP server (`buffer mcp`): Cursor, Claude Code and other agents manage tasks, notes, files and custom blocks, live in the app
+
 **Workspaces & look**
 - Several workspaces, each a plain folder (a synced folder works too)
 - Picks up where you left off: window position and size, page, open task, note and tabs
@@ -107,6 +110,7 @@ More in [docs/development.md](docs/development.md).
 | [Tasks](docs/guide/tasks.md) | Quick add, tabs, task details, Focus timer |
 | [Notes](docs/guide/notes.md) | Notes, the block editor, files, Markdown extras |
 | [Custom blocks](docs/guide/custom-blocks.md) | Writing block scripts, inputs, secrets & config |
+| [Agents (MCP)](docs/guide/agents.md) | Connecting Cursor or Claude Code, what agents can do |
 | [Workspaces & data](docs/guide/data.md) | Workspaces, where files live, their formats |
 | [Shortcuts & appearance](docs/guide/shortcuts.md) | Keyboard shortcuts, themes, motion settings |
 | [Development](docs/development.md) | Building, installing, themes, references |

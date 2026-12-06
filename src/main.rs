@@ -4,6 +4,7 @@ mod components;
 mod editor;
 mod files;
 mod focus;
+mod mcp;
 mod net;
 mod notes;
 mod pages;
@@ -26,8 +27,11 @@ pub const APP_NAME: &str = "Buffer";
 fn main() {
     // `buffer get NAME`: headless lookup for block scripts (the `buffer-get` helper).
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("get") {
-        std::process::exit(vault::cli_get(&args[1..]));
+    match args.first().map(String::as_str) {
+        Some("get") => std::process::exit(vault::cli_get(&args[1..])),
+        // `buffer mcp`: MCP server on stdio for agents, forwarding to the running app.
+        Some("mcp") => std::process::exit(mcp::run_bridge()),
+        _ => {}
     }
     let app = gpui_kit::application().with_assets(components::Assets);
     // macOS convention: closing the window keeps the app in the Dock; clicking the Dock icon reopens it.
@@ -60,10 +64,11 @@ fn main() {
 
         open_main_window(cx);
         cx.activate(true);
+        mcp::serve(cx);
     });
 }
 
-fn open_main_window(cx: &mut App) {
+pub fn open_main_window(cx: &mut App) {
     // Back where it was left; a default size centered on the main display otherwise.
     let (bounds, display_id) = session::window_bounds(cx).unwrap_or_else(|| {
         let bounds = Bounds::centered(None, size(px(1180.), px(800.)), cx);

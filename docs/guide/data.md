@@ -10,7 +10,7 @@ Switching reloads every page; a running focus timer is dropped.
 
 | Location | Contents |
 |---|---|
-| App dir: `~/Library/Application Support/Buffer/` (or `$BUFFER_DATA_DIR`) | `settings.json` + `workspaces.json` + `session.json` + `vault.json` (secrets & config, mode 0600) + `bin/buffer-get` (app-level, shared by all workspaces); also the root of the default workspace (**Personal**), so pre-0.16 data loads unchanged. A pre-rename `Workdesk` folder is moved here on first launch. |
+| App dir: `~/Library/Application Support/Buffer/` (or `$BUFFER_DATA_DIR`) | `settings.json` + `workspaces.json` + `session.json` + `vault.json` (secrets & config, mode 0600) + `bin/buffer-get` + `mcp.sock` (the [MCP server](agents.md)'s socket, mode 0600, while the app runs) (app-level, shared by all workspaces); also the root of the default workspace (**Personal**), so pre-0.16 data loads unchanged. A pre-rename `Workdesk` folder is moved here on first launch. |
 | `<app dir>/Workspaces/<name>/` | Root of a workspace made with **New workspace** |
 | any folder | Root of a workspace added with **Open folder…** (e.g. a synced folder) |
 

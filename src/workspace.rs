@@ -22,6 +22,7 @@ use crate::{
     },
     components::{aurora::Aurora, fx, icon_button, lightbox},
     focus::FocusTimer,
+    notes::{NoteId, NoteStore},
     pages::{
         BlocksPage, DetailEvent, FocusPage, NoteTree, NotesPage, OpenTask, PANEL_MIN_W, Page,
         ResizeGhost, ResizePanel, SettingsPage, TaskDetail, TasksPage, TreeEvent,
@@ -169,6 +170,10 @@ impl Workspace {
             }
         });
         cx.set_global(fx::WindowActive(window.is_window_active()));
+        cx.set_global(crate::mcp::Target {
+            workspace: cx.weak_entity(),
+            window: window.window_handle(),
+        });
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
             cx.set_global(fx::WindowActive(active));
@@ -306,6 +311,20 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// The stores pages edit, for MCP tool calls.
+    pub fn stores(&self, cx: &gpui_kit::App) -> (Entity<TaskStore>, Entity<NoteStore>) {
+        (self.store.clone(), self.notes.read(cx).store())
+    }
+
+    pub fn show_note(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Page::Notes, window, cx);
+        self.notes.update(cx, |n, cx| n.select(id, window, cx));
+    }
+
+    pub fn show_task(&mut self, id: crate::tasks::Id, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_task(id, window, cx);
     }
 
     fn open_task(&mut self, id: crate::tasks::Id, window: &mut Window, cx: &mut Context<Self>) {

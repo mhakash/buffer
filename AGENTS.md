@@ -91,6 +91,8 @@ Screenshots are in pixels (2× on Retina): global point = window origin + pixel 
 4. Stills: `screencapture -x -o -l<window id> out.png` (works while occluded). Animations: `screencapture -x -v -V 3 -R x,y,w,h rec.mov` in the background, act, then `frames` + `sheet` (stills are too slow to catch <300 ms motion).
 5. `osascript` has no assistive access: use it only to read the frontmost process. Kill the test app and clean up afterwards.
 
+A test app started in the background dies when the agent's shell call ends: launch and drive it in the same call. MCP tools need no clicking: start the app with `BUFFER_DATA_DIR`, then pipe JSON-RPC lines (`initialize`, `tools/call`) into `BUFFER_DATA_DIR=… ./target/debug/buffer mcp`. A bridge that finds no app starts one itself in its own process group, so kill that one by PID (check its `BUFFER_DATA_DIR` with `ps eww`).
+
 ## Don't
 
 - Don't add other UI libraries alongside gpui-kit, a direct `gpui` dependency, or git dependencies without asking — they must match the kit's pinned GPUI.

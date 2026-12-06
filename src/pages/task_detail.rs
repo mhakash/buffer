@@ -73,7 +73,27 @@ pub struct TaskDetail {
     drag_scroll: DragScroll,
     /// Heading outline at the top right of the body.
     outline: Outline,
+    /// Title, notes and due date as this panel last loaded or saved them; the store changing
+    /// them otherwise (an MCP tool call) reloads the fields.
+    known: Option<Known>,
     _subscriptions: Vec<Subscription>,
+}
+
+#[derive(PartialEq)]
+struct Known {
+    title: String,
+    notes: String,
+    due: Option<chrono::NaiveDate>,
+}
+
+impl Known {
+    fn of(task: &Task) -> Self {
+        Self {
+            title: task.title.clone(),
+            notes: task.notes.clone(),
+            due: task.due,
+        }
+    }
 }
 
 impl TaskDetail {
@@ -94,12 +114,16 @@ impl TaskDetail {
         let due = cx.new(|cx| DatePickerState::new(window, cx).date_format("%a, %b %-d"));
 
         let subscriptions = vec![
-            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe_in(&store, window, |this, _, window, cx| {
+                this.reload_if_changed(window, cx);
+                cx.notify();
+            }),
             cx.subscribe_in(&title, window, |this, input, event: &InputEvent, _, cx| {
                 if let (InputEvent::Change, Some(id)) = (event, this.task) {
                     let value = input.read(cx).value();
                     this.store
                         .update(cx, |store, cx| store.set_title(id, &value, cx));
+                    this.remember(cx);
                 }
             }),
             cx.subscribe_in(&notes, window, |this, input, event: &InputEvent, _, cx| {
@@ -108,6 +132,7 @@ impl TaskDetail {
                     let value = input.read(cx).value();
                     this.store
                         .update(cx, |store, cx| store.set_notes(id, &value, cx));
+                    this.remember(cx);
                 }
             }),
             cx.subscribe_in(
@@ -117,6 +142,7 @@ impl TaskDetail {
                     if let (BlockEditorEvent::Changed(notes), Some(id)) = (event, this.task) {
                         this.store
                             .update(cx, |store, cx| store.set_notes(id, notes, cx));
+                        this.remember(cx);
                     }
                 },
             ),
@@ -127,6 +153,7 @@ impl TaskDetail {
                 let date = value.date().start().and_then(naive_date);
                 this.store
                     .update(cx, |store, cx| store.set_due(id, date, cx));
+                this.remember(cx);
             }),
         ];
 
@@ -141,8 +168,50 @@ impl TaskDetail {
             due,
             drag_scroll: DragScroll::default(),
             outline: Outline::default(),
+            known: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The open task is what the fields show: no reload for it.
+    fn remember(&mut self, cx: &Context<Self>) {
+        self.known = self
+            .task
+            .and_then(|id| self.store.read(cx).task(id))
+            .map(Known::of);
+    }
+
+    /// The store changed the open task behind the panel's back: show the new values.
+    fn reload_if_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(task) = self
+            .task
+            .and_then(|id| self.store.read(cx).task(id).cloned())
+        else {
+            return;
+        };
+        let now = Known::of(&task);
+        let Some(known) = self.known.as_ref().filter(|k| **k != now) else {
+            return;
+        };
+        if known.title != now.title {
+            self.title
+                .update(cx, |i, cx| i.set_value(now.title.clone(), window, cx));
+        }
+        if known.notes != now.notes {
+            if self.source_notes {
+                self.notes
+                    .update(cx, |n, cx| n.set_value(now.notes.clone(), window, cx));
+            } else {
+                self.blocks.update(cx, |b, cx| {
+                    b.load(&now.notes, TaskStore::task_dir(task.id), cx)
+                });
+            }
+        }
+        if known.due != now.due {
+            self.due
+                .update(cx, |d, cx| d.set_date(picker_date(now.due), window, cx));
+        }
+        self.known = Some(now);
     }
 
     pub fn task_id(&self) -> Option<Id> {
@@ -165,11 +234,13 @@ impl TaskDetail {
             .update(cx, |i, cx| i.set_value(task.title, window, cx));
         self.due
             .update(cx, |d, cx| d.set_date(picker_date(task.due), window, cx));
+        self.remember(cx);
         cx.notify();
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.task = None;
+        self.known = None;
         self.source_notes = false;
         cx.emit(DetailEvent::Close);
         cx.notify();

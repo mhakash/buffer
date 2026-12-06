@@ -497,6 +497,11 @@ impl NoteStore {
             .map(|(_, text)| text.as_str())
     }
 
+    /// Note `id`'s whole text, without making it the open note.
+    pub fn read(&self, id: NoteId) -> String {
+        self.body(id)
+    }
+
     fn body(&self, id: NoteId) -> String {
         match self.text(id) {
             Some(text) => text.to_string(),

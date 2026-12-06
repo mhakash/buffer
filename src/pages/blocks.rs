@@ -160,7 +160,10 @@ impl BlocksPage {
             next_row: 0,
             focus_handle: cx.focus_handle(),
             _test: None,
-            _subscriptions: vec![cx.observe_global::<Blocks>(|_, cx| cx.notify())],
+            _subscriptions: vec![cx.observe_global_in::<Blocks>(window, |this, window, cx| {
+                this.follow_disk(window, cx);
+                cx.notify();
+            })],
         };
         if let Some(first) = blocks::types(cx).first().map(|t| t.name.clone()) {
             this.open(&first, window, cx);
@@ -182,6 +185,28 @@ impl BlocksPage {
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_handle.focus(window, cx);
+    }
+
+    /// The open block type was saved or deleted elsewhere (an MCP tool call): show that,
+    /// unless the form has unsaved edits.
+    fn follow_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(name), Some(draft)) = (self.selected.clone(), &self.draft) else {
+            return;
+        };
+        if draft.dirty(cx) {
+            return;
+        }
+        match blocks::find(&name, cx) {
+            Some(ty) if *ty == draft.base => {}
+            Some(_) => self.open(&name, window, cx),
+            None => {
+                self.draft = None;
+                self.selected = None;
+                if let Some(first) = blocks::types(cx).first().map(|t| t.name.clone()) {
+                    self.open(&first, window, cx);
+                }
+            }
+        }
     }
 
     fn field(

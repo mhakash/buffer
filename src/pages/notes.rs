@@ -81,7 +81,7 @@ impl NotesPage {
             // Keep a selection whenever there's a note (first launch, after a delete).
             cx.observe_in(&store, window, |this, _, window, cx| {
                 this.ensure_selection(window, cx);
-                this.reload_if_changed(cx);
+                this.reload_if_changed(window, cx);
                 cx.notify();
             }),
             cx.subscribe_in(
@@ -268,14 +268,20 @@ impl NotesPage {
     }
 
     /// The store changed the open note behind the editor's back: show its text.
-    fn reload_if_changed(&mut self, cx: &mut Context<Self>) {
+    fn reload_if_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = self.open_text(cx) else {
             return;
         };
         if text == self.known_text || self.source {
             return;
         }
-        let content = split(&text).content.to_string();
+        let (old, new) = (split(&self.known_text), split(&text));
+        if old.title != new.title {
+            let title = new.title.to_string();
+            self.title
+                .update(cx, |t, cx| t.set_value(title, window, cx));
+        }
+        let content = new.content.to_string();
         self.known_text = text;
         self.blocks
             .update(cx, |b, cx| b.load(&content, NoteStore::dir(), cx));
