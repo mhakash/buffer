@@ -32,10 +32,12 @@ impl BlockEditor {
             self.convert(ix, new_kind, rest, window, cx);
             return;
         }
-        let was_query = slash_query(&self.doc.blocks[ix].text).is_some();
+        let before = self.doc.blocks[ix].text.clone();
+        let was_query = slash_query(&before).is_some();
         self.doc.blocks[ix].set_text(text.clone());
         self.typed = true;
         self.update_slash(was_query, &text, &kind, window, cx);
+        self.update_mention(&before, &text, &kind, window, cx);
         self.changed(cx);
     }
 
@@ -103,6 +105,11 @@ impl BlockEditor {
         if let Some(sel) = self.slash {
             cx.stop_propagation();
             self.apply_slash(sel, window, cx);
+            return;
+        }
+        if self.mention.is_some() {
+            cx.stop_propagation();
+            self.mention_enter(window, cx);
             return;
         }
         if self.input.update(cx, |input, cx| input.finish_link(cx)) {
@@ -184,6 +191,10 @@ impl BlockEditor {
             self.slash_backspace(window, cx);
             return;
         }
+        if self.mention.is_some() {
+            self.mention_backspace(window, cx);
+            return;
+        }
         if self.doc.blocks[ix].kind == Kind::Table {
             return; // only ever edits the cell
         }
@@ -240,7 +251,7 @@ impl BlockEditor {
     /// Forward delete at the end pulls the next text block up.
     pub(super) fn edit_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
-        if self.slash.is_some() {
+        if self.menu_open() {
             return;
         }
         let text = self.text(cx);
@@ -339,7 +350,7 @@ impl BlockEditor {
         true
     }
 
-    /// ↑/↓: move in the `/` menu, else to the next block from the first/last line.
+    /// ↑/↓: move in the `/` or `@` menu, else to the next block from the first/last line.
     pub(super) fn edit_vertical(
         &mut self,
         step: isize,
@@ -347,7 +358,7 @@ impl BlockEditor {
         cx: &mut Context<Self>,
     ) {
         let Some(ix) = self.active else { return };
-        if self.move_slash(step, cx) {
+        if self.move_slash(step, cx) || self.move_mention(step, cx) {
             cx.stop_propagation();
             return;
         }
@@ -393,7 +404,7 @@ impl BlockEditor {
             }
             return;
         };
-        if self.slash.is_some() {
+        if self.menu_open() {
             return;
         }
         let input = self.input.read(cx);
@@ -416,7 +427,7 @@ impl BlockEditor {
     /// ⇧↑/⇧↓ on the first/last line selects the block (then extends like Notion).
     pub(super) fn edit_extend(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
-        if self.slash.is_some() {
+        if self.menu_open() {
             return;
         }
         let at_edge = if step < 0 {
@@ -432,7 +443,7 @@ impl BlockEditor {
 
     /// ⌘A selects the block's text first, then every block.
     pub(super) fn edit_select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.slash.is_some() {
+        if self.menu_open() {
             return;
         }
         if self.input.read(cx).all_selected() {
@@ -448,6 +459,11 @@ impl BlockEditor {
             self.move_slash(step, cx);
             return;
         }
+        if self.mention.is_some() {
+            cx.stop_propagation();
+            self.mention_tab(step, window, cx);
+            return;
+        }
         if self.doc.blocks[ix].kind == Kind::Table {
             cx.stop_propagation();
             self.cell_step(ix, step, true, window, cx);
@@ -460,12 +476,14 @@ impl BlockEditor {
         self.indent_range(ix..ix + 1, step, cx);
     }
 
-    /// Esc closes the `/` menu, else selects the block being edited (like Notion).
+    /// Esc closes the `/` or `@` menu, else selects the block being edited (like Notion).
     pub(super) fn edit_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
         cx.stop_propagation();
         if self.slash.is_some() {
             self.close_slash(true, window, cx);
+        } else if self.mention.is_some() {
+            self.close_mention(true, window, cx);
         } else {
             self.select(Selection::one(ix), window, cx);
         }
@@ -478,7 +496,7 @@ impl BlockEditor {
         cx: &mut Context<Self>,
     ) {
         let Some(ix) = self.active else { return };
-        if self.slash.is_some() || !self.edits_inline(ix) {
+        if self.menu_open() || !self.edits_inline(ix) {
             return;
         }
         let text = self.text(cx);
@@ -525,7 +543,7 @@ impl BlockEditor {
     /// ⌘K: the link editor, on the link at the caret or the selection.
     pub(super) fn link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
-        if self.slash.is_some() || !self.edits_inline(ix) {
+        if self.menu_open() || !self.edits_inline(ix) {
             return;
         }
         self.open_link_edit(window, cx);

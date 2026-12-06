@@ -7,6 +7,7 @@ icon_assets!(
     ExtraIcons,
     [
         ArrowLeft,
+        AtSign,
         BetweenHorizontalEnd,
         BetweenHorizontalStart,
         BetweenVerticalEnd,
@@ -33,6 +34,7 @@ icon_assets!(
         FolderPlus,
         GitPullRequest,
         GripVertical,
+        Hash,
         Heading1,
         Heading2,
         Heading3,
@@ -110,6 +112,8 @@ mod tests {
     fn every_used_icon_has_an_asset() {
         for name in [
             IconName::ArrowLeft,
+            IconName::AtSign,
+            IconName::Hash,
             IconName::ArrowUp,
             IconName::ArrowDown,
             IconName::Copy,

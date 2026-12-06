@@ -160,7 +160,7 @@ impl RenderOnce for RichText {
             .is_focused(window)
             .then(|| state.link_card())
             .flatten()
-            .map(|(url, bare, at)| link_card(&self.state, url, bare, at, &theme));
+            .map(|(url, label, bare, at)| link_card(&self.state, url, label, bare, at, &theme));
         let bar = focus
             .is_focused(window)
             .then(|| state.format_bar())
@@ -334,16 +334,24 @@ fn format_bar(
 }
 
 /// Floats under the link holding the caret, like Notion: its URL (click to open), edit (⌘K),
-/// copy and remove. Acts on mouse down and never takes focus, so the block stays in editing.
+/// copy and remove. A link to a note shows its label instead of the URL. Acts on mouse down and
+/// never takes focus, so the block stays in editing.
 fn link_card(
     state: &Entity<RichTextState>,
     url: String,
+    label: String,
     bare: bool,
     at: Point<Pixels>,
     theme: &Theme,
 ) -> AnyElement {
     let hover = theme.secondary;
     let muted = theme.muted_foreground;
+    let note = crate::notes::mentions::note_target(&url).is_some();
+    let shown = if note {
+        label.trim_start_matches('@').to_string()
+    } else {
+        url.clone()
+    };
     let action = |id: &'static str,
                   icon: IconName,
                   tip: &'static str,
@@ -409,10 +417,14 @@ fn link_card(
         .text_color(theme.popover_foreground)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
-            Icon::new(IconName::Globe)
-                .xsmall()
-                .flex_none()
-                .text_color(muted),
+            Icon::new(if note {
+                IconName::FileText
+            } else {
+                IconName::Globe
+            })
+            .xsmall()
+            .flex_none()
+            .text_color(muted),
         )
         .child(
             div()
@@ -422,7 +434,7 @@ fn link_card(
                 .truncate()
                 .cursor_pointer()
                 .hover(|s| s.underline())
-                .child(url)
+                .child(shown)
                 .on_mouse_down(MouseButton::Left, open),
         )
         .child(action(
@@ -580,7 +592,14 @@ fn highlights(
             h.background_color = Some(theme.accent);
             fonts.push((range.clone(), theme.mono_font_family.clone()));
         }
-        if marks.link {
+        if marks.mention {
+            h.color = Some(theme.primary);
+            h.font_weight = Some(if marks.bold {
+                FontWeight::BOLD
+            } else {
+                FontWeight::MEDIUM
+            });
+        } else if marks.link {
             h.color = Some(theme.primary);
             h.underline = Some(UnderlineStyle {
                 thickness: px(1.),

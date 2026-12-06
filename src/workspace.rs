@@ -17,8 +17,8 @@ use gpui_kit::{
 
 use crate::{
     actions::{
-        CloseWindow, NewNote, NewTask, NewWorkspace, SearchNotes, ShowBlocks, ShowFocus, ShowNotes,
-        ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        CloseWindow, NewNote, NewTask, NewWorkspace, OpenNote, SearchNotes, ShowBlocks, ShowFocus,
+        ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{aurora::Aurora, fx, icon_button, lightbox},
     focus::FocusTimer,
@@ -96,7 +96,8 @@ impl Content {
         let tree = cx.new(|cx| NoteTree::new(&notes, window, cx));
         let blocks = cx.new(|cx| BlocksPage::new(window, cx));
         let settings = cx.new(|cx| SettingsPage::new(store.clone(), window, cx));
-        let detail = cx.new(|cx| TaskDetail::new(store.clone(), window, cx));
+        let note_store = notes.read(cx).store();
+        let detail = cx.new(|cx| TaskDetail::new(store.clone(), note_store, window, cx));
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe(&timer, |_, _, cx| cx.notify()),
@@ -104,6 +105,9 @@ impl Content {
                 this.open_task(e.0, window, cx)
             }),
             cx.subscribe_in(&focus, window, |this, _, e: &OpenTask, window, cx| {
+                this.open_task(e.0, window, cx)
+            }),
+            cx.subscribe_in(&notes, window, |this, _, e: &OpenTask, window, cx| {
                 this.open_task(e.0, window, cx)
             }),
             cx.subscribe_in(
@@ -351,7 +355,10 @@ impl Workspace {
             Page::Tasks => self
                 .tasks
                 .update(cx, |tasks, cx| tasks.focus_composer(window, cx)),
-            Page::Notes => self.notes.update(cx, |notes, cx| notes.focus(window, cx)),
+            Page::Notes => self.notes.update(cx, |notes, cx| {
+                notes.refresh_references(cx);
+                notes.focus(window, cx)
+            }),
             Page::Blocks => self
                 .blocks
                 .update(cx, |blocks, cx| blocks.focus(window, cx)),
@@ -745,6 +752,14 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &ShowBlocks, window, cx| {
                 this.navigate(Page::Blocks, window, cx)
+            }))
+            .on_action(cx.listener(|this, action: &OpenNote, window, cx| {
+                if this.notes.read(cx).store().read(cx).exists(action.id) {
+                    this.navigate(Page::Notes, window, cx);
+                    let section = action.section.clone();
+                    this.notes
+                        .update(cx, |n, cx| n.open_at(action.id, section, window, cx));
+                }
             }))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| {
                 this.navigate(Page::Notes, window, cx);

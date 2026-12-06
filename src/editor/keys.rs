@@ -195,8 +195,8 @@ impl BlockEditor {
     /// ⌘Z / ⌘⇧Z: the textarea undoes its own typing first; structural changes and edits to
     /// blocks already left come from the editor's history.
     fn history_key(&mut self, redo: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // The textarea (or the `/` search field) undoes its own typing first.
-        if self.editing() && (self.typed || self.slash.is_some()) {
+        // The textarea (or the `/` or `@` search field) undoes its own typing first.
+        if self.editing() && (self.typed || self.menu_open()) {
             return;
         }
         cx.stop_propagation();

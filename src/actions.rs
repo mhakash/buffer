@@ -24,6 +24,14 @@ actions!(
     ]
 );
 
+/// Open a note, scrolled to a section (a heading's slug) if given: a mention was clicked.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, Action)]
+#[action(namespace = buffer, no_json)]
+pub struct OpenNote {
+    pub id: u64,
+    pub section: Option<String>,
+}
+
 pub fn init(cx: &mut App) {
     let bindings = [
         bind("secondary-q", Quit, cx),

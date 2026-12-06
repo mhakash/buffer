@@ -25,7 +25,7 @@ pub const INSTRUCTIONS: &str = "Buffer is the user's personal notes and tasks ap
 act on it live (the app's UI updates as you go). Everything belongs to the active workspace \
 (see list_workspaces). Notes are Markdown pages that nest: a sub-page is also a page-link line \
 like `[Title](12.md)` (12 = its id) in its parent's content, so keep those lines when rewriting \
-a parent. Note \
+a parent. An inline `[@Title](12.md)` (or `12.md#heading-slug`) is a mention, not a sub-page. Note \
 tags and task categories are the same list (list_categories). Custom blocks are scripts whose \
 Markdown output shows where a note contains a ```block <name> fence. Prefer append over \
 rewriting whole notes, and read a note before replacing its content.";

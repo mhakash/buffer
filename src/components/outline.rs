@@ -180,6 +180,24 @@ impl Outline {
         )
     }
 
+    /// Scroll to heading `ix` of `headings` (as passed to [`Self::render`]), as clicking it in
+    /// the outline does. Needs a frame drawn with them.
+    pub fn jump_to(&self, ix: usize, headings: &[Heading], scroll: &ScrollHandle) {
+        let Some(heading) = headings.get(ix) else {
+            return;
+        };
+        let editor_y = {
+            let state = self.0.borrow();
+            state.editor_top - state.content_top
+        };
+        self.scroll_to(ix + 1, editor_y + heading.top, scroll);
+    }
+
+    /// Scroll to the top of the document.
+    pub fn jump_to_top(&self, scroll: &ScrollHandle) {
+        self.scroll_to(0, px(0.), scroll);
+    }
+
     /// Scroll so content y `y` (entry `ix`) sits just below the top.
     fn scroll_to(&self, ix: usize, y: Pixels, scroll: &ScrollHandle) {
         let target = (y - px(16.)).max(px(0.)).min(scroll.max_offset().y);

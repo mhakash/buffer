@@ -2,7 +2,9 @@
 //! area (the note tree lives in the sidebar, `note_tree.rs`). The title is always editable; the
 //! body is a Notion-style block editor (`editor`), or its Markdown source. Files are links in
 //! the content (`/file`, drag and drop); the ones it references are listed at the end.
-//! Sub-pages are page blocks in the body (`/page`); clicking one opens it.
+//! Sub-pages are page blocks in the body (`/page`); clicking one opens it. `@` mentions another
+//! note or one of its sections (`notes::mentions`); the notes mentioning this one are listed at
+//! the end, read from the files in the background when it opens.
 
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Size, Theme,
@@ -13,18 +15,26 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, SharedString,
-    Subscription, Window, assets::IconName, div, prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, SharedString,
+    Subscription, Task, Window, assets::IconName, div, prelude::*, px, rgb,
 };
 
-use super::task_detail::when;
+use super::{
+    OpenTask,
+    task_detail::when,
+    tasks::{status_color, status_icon},
+};
 use crate::{
     components::{
         DragScroll, Outline, category_tag, confirm::confirm_delete, file_list, icon_button,
         property_row,
     },
     editor::{BlockEditor, BlockEditorEvent},
-    notes::{Note, NoteId, NoteStore, split},
+    notes::{
+        Note, NoteId, NoteStore,
+        mentions::{Reference, Source, references, sections},
+        split,
+    },
     tasks::{TaskStore, is_url},
 };
 
@@ -57,6 +67,11 @@ pub struct NotesPage {
     /// The open note's text as this page last loaded or saved it; the store changing it
     /// otherwise (a sub-page moved in the sidebar, renamed) reloads the editor.
     known_text: String,
+    /// Places in other notes that mention the open one (filled in the background).
+    references: Vec<Reference>,
+    _references: Option<Task<()>>,
+    /// Where to scroll once the note just opened is laid out: a heading's slug, or the top.
+    pending_jump: Option<Option<String>>,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -75,6 +90,7 @@ impl NotesPage {
         let blocks = cx.new(|cx| {
             let mut editor = BlockEditor::new(window, cx);
             editor.set_pages(true);
+            editor.set_notes(store.clone());
             editor
         });
         let subscriptions = vec![
@@ -195,6 +211,9 @@ impl NotesPage {
             drag_scroll: DragScroll::default(),
             outline: Outline::default(),
             known_text: String::new(),
+            references: Vec::new(),
+            _references: None,
+            pending_jump: None,
             _subscriptions: subscriptions,
         };
         this.ensure_selection(window, cx);
@@ -207,6 +226,14 @@ impl NotesPage {
             self.editor.update(cx, |e, cx| e.focus(window, cx));
         } else if !self.blocks.update(cx, |b, cx| b.focus(window, cx)) {
             self.focus_handle.focus(window, cx);
+        }
+    }
+
+    /// Look again for what mentions the open note: other pages and tasks change while this
+    /// page is hidden.
+    pub fn refresh_references(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected {
+            self.load_references(id, cx);
         }
     }
 
@@ -295,12 +322,82 @@ impl NotesPage {
         }
     }
 
+    /// Open note `id` (a mention was clicked), scrolled to `section` (a heading's slug), or to
+    /// the top without one or when no heading has that name any more.
+    pub fn open_at(
+        &mut self,
+        id: NoteId,
+        section: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select(id, window, cx);
+        self.pending_jump = Some(section);
+        // Headings are measured as they're drawn: wait for the frame showing the note.
+        cx.on_next_frame(window, |_, window, cx| {
+            cx.on_next_frame(window, Self::follow_jump);
+        });
+        cx.notify();
+    }
+
+    fn follow_jump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(section) = self.pending_jump.take() else {
+            return;
+        };
+        self.jump_to_section(section.as_deref(), window, cx);
+    }
+
+    /// Scroll to the heading with slug `section`, or to the top.
+    fn jump_to_section(&self, section: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let scroll = self.drag_scroll.handle();
+        let content = self.open_content(cx).unwrap_or_default();
+        // `sections` and the editor's headings are the same non-empty headings, in order.
+        match section.and_then(|slug| sections(&content).iter().position(|s| s.slug == slug)) {
+            Some(ix) => {
+                let headings = self.blocks.read(cx).headings();
+                self.outline.jump_to(ix, &headings, &scroll);
+            }
+            None => self.outline.jump_to_top(&scroll),
+        }
+        window.refresh();
+    }
+
+    /// Find the notes and tasks mentioning note `id`, in the background.
+    fn load_references(&mut self, id: NoteId, cx: &mut Context<Self>) {
+        let entries = self.store.read(cx).search_snapshot();
+        let needle = format!("{id}.md");
+        let tasks: Vec<_> = self
+            .tasks
+            .read(cx)
+            .tasks()
+            .iter()
+            .filter(|t| t.notes.contains(&needle))
+            .map(|t| (t.id, t.notes.clone()))
+            .collect();
+        self._references = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { references(&entries, &tasks, id) })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.selected == Some(id) {
+                    this.references = found;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
     fn show(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(id);
         cx.emit(NoteSelected(Some(id)));
         self.source = false;
         self.editing_prop = None;
         self.adding_prop = false;
+        self.pending_jump = None;
+        self.references.clear();
+        self.load_references(id, cx);
         let text = self.store.update(cx, |s, _| s.open(id));
         let parts = split(&text);
         let (title, content) = (parts.title.to_string(), parts.content.to_string());
@@ -717,6 +814,134 @@ impl NotesPage {
             .into_any_element()
     }
 
+    /// "Mentioned in": the notes linking to this one, each with the blocks holding the links
+    /// and the section of this note each points at (click it to scroll there). Click a note
+    /// to open it.
+    fn render_references(
+        &self,
+        content: &str,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let store = self.store.read(cx);
+        let tasks = self.tasks.read(cx);
+        // (source, title, icon, icon colour) of each source still there, with its references.
+        let mut groups: Vec<(Source, String, IconName, Hsla, Vec<&Reference>)> = Vec::new();
+        for r in &self.references {
+            if let Some(group) = groups.iter_mut().find(|g| g.0 == r.source) {
+                group.4.push(r);
+                continue;
+            }
+            let (title, icon, color) = match r.source {
+                Source::Note(id) if store.exists(id) => (
+                    store.note(id).map(|n| n.title()).unwrap_or_default(),
+                    IconName::FileText,
+                    theme.chart_1,
+                ),
+                Source::Task(id) => match tasks.task(id) {
+                    Some(t) => (
+                        t.title.clone(),
+                        status_icon(t.status()),
+                        status_color(t.status(), theme),
+                    ),
+                    None => continue,
+                },
+                Source::Note(_) => continue,
+            };
+            groups.push((r.source, title, icon, color, vec![r]));
+        }
+        if groups.is_empty() {
+            return None;
+        }
+        let here = sections(content);
+        let muted = theme.muted_foreground;
+        let pages = groups
+            .iter()
+            .filter(|g| matches!(g.0, Source::Note(_)))
+            .count();
+        let header = mentioned_in(pages, groups.len() - pages);
+        let rows = groups
+            .into_iter()
+            .map(|(source, title, icon, color, refs)| {
+                let key = match source {
+                    Source::Note(id) => format!("n{id}"),
+                    Source::Task(id) => format!("t{id}"),
+                };
+                let lines = refs.into_iter().enumerate().map(|(i, r)| {
+                    // A section that's gone (heading renamed or removed) counts as the whole page.
+                    let section = r
+                        .section
+                        .as_ref()
+                        .and_then(|slug| here.iter().find(|s| &s.slug == slug));
+                    let chip = section.map(|s| {
+                        let slug = s.slug.clone();
+                        h_flex()
+                            .id(SharedString::from(format!("note-ref-section-{key}-{i}")))
+                            .flex_none()
+                            .max_w(px(220.))
+                            .gap_0p5()
+                            .px_1p5()
+                            .rounded(px(999.))
+                            .bg(theme.secondary)
+                            .text_color(theme.foreground)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.secondary_active))
+                            .child(Icon::new(IconName::Hash).xsmall().text_color(muted))
+                            .child(div().truncate().child(s.text.clone()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.jump_to_section(Some(&slug), window, cx);
+                            }))
+                    });
+                    h_flex()
+                        .gap_2()
+                        .pl(px(24.))
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .children(chip)
+                        .child(div().min_w_0().truncate().child(r.snippet.clone()))
+                });
+                v_flex()
+                    .id(SharedString::from(format!("note-ref-{key}")))
+                    .gap_0p5()
+                    .px_2()
+                    .py_1p5()
+                    .ml(px(-8.))
+                    .rounded_xl()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.secondary))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(Icon::new(icon).small().text_color(color))
+                            .child(div().min_w_0().truncate().text_sm().child(title)),
+                    )
+                    .children(lines)
+                    .on_click(cx.listener(move |this, _, window, cx| match source {
+                        Source::Note(id) => this.select(id, window, cx),
+                        Source::Task(id) => cx.emit(OpenTask(id)),
+                    }))
+            });
+        Some(
+            v_flex()
+                .pt_3()
+                .border_t_1()
+                .border_color(theme.border)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .pb_1()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(Icon::new(IconName::AtSign).xsmall().text_color(muted))
+                        .child(header),
+                )
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
     fn render_outline(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.source {
             return None;
@@ -769,6 +994,21 @@ impl NotesPage {
 }
 
 impl EventEmitter<NoteSelected> for NotesPage {}
+impl EventEmitter<OpenTask> for NotesPage {}
+
+/// "Mentioned in 2 pages and 1 task".
+fn mentioned_in(pages: usize, tasks: usize) -> String {
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    match (pages, tasks) {
+        (_, 0) => format!("Mentioned in {}", count(pages, "page")),
+        (0, _) => format!("Mentioned in {}", count(tasks, "task")),
+        _ => format!(
+            "Mentioned in {} and {}",
+            count(pages, "page"),
+            count(tasks, "task")
+        ),
+    }
+}
 
 /// Confirmation text for deleting a note with `nested` sub-pages under it.
 pub fn delete_message(title: &str, nested: usize) -> String {
@@ -832,6 +1072,7 @@ impl Render for NotesPage {
                                     )
                                     .child(self.render_properties(note, &theme, cx))
                                     .child(self.render_body())
+                                    .children(self.render_references(&content, &theme, cx))
                                     .children(file_list(
                                         "note-file",
                                         &content,

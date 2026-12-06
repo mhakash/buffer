@@ -30,7 +30,30 @@ a chevron (click to expand).
 Deleting a page block deletes the page and its sub-pages, like Notion: they leave the sidebar at
 once. ⌘Z (or pasting the block back) restores them until Buffer quits; they're removed for good
 the next time it starts. The **⋯** menu and the trash button delete with a confirmation instead.
+
 | Search | **Search notes** at the top of the section (⌘P): filters titles, property values and note text (read from the files in the background), newest edit first; Enter opens the first match, Esc clears |
+
+## Mentions
+
+Type `@` in a note's text, or in a task's notes, to mention a page, like Notion. A menu with its
+own search field lists your notes (recent first, with their parent path); type to filter, ↑↓
+Enter to insert. To point at a section, Tab, `#` or the chevron on a row lists that page's
+headings (⇧Tab or Backspace on an empty search goes back); pick **Whole page** or a heading.
+Esc, a leading space or a space with no match puts `@…` back as text; Backspace on an empty
+search drops the `@`.
+
+A mention shows the page's title (and `› Section`) in the accent colour; click it (⌘-click while
+editing that block) to open the page, scrolled to the section. A mention is inline text, never a
+sub-page: mentioning a page doesn't move it. Labels are refreshed when you open the note or task
+holding them, so renaming a page or a heading doesn't leave stale names.
+
+Sections are found by their heading text. When the heading is renamed or removed, the mention
+falls back to the whole page: it shows just the page title and opens the page at the top. It
+keeps pointing at the old heading, so it finds the section again if the heading comes back.
+
+The mentioned page lists its backlinks under the content, **Mentioned in N pages and N tasks**:
+each page or task that mentions it (click to open), the line with the mention, and a `#` chip
+for the section it points at (click to scroll there).
 
 Properties under the title: Created, Edited, Tags (the task categories; + toggles), and any
 number of your own text properties ("Add a property" → name, Enter → value). Click a value to
@@ -55,6 +78,7 @@ the file stays yours.
 | Input | Effect |
 |---|---|
 | `/` in an empty block | Block menu with its own search field (type to filter, ↑↓/Tab Enter; Esc, a space or no match puts `/…` back as text; Backspace on an empty search drops the `/`); also the + handle on hover |
+| `@` after a space or at the start | Mention a page or one of its sections ([Mentions](#mentions)) |
 | `# ` `## ` `### ` · `- ` · `1. ` · `[] ` · `> ` · ```` ``` ```` · `---` | Turn the block into heading · bullet · numbered · to-do · quote · code · divider |
 | Enter / ⇧Enter | New block (lists continue; Enter on an empty item leaves the list) / line break |
 | Extra blank lines | Blank lines beyond the one Markdown needs between blocks show as empty text blocks in Rich text (Enter on an empty line adds one) and are saved as extra blank lines |

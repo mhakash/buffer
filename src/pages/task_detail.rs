@@ -25,6 +25,7 @@ use super::tasks::{due_label, priority_menu, status_color, status_menu};
 use crate::{
     components::{DragScroll, Outline, category_tag, file_list, icon_button, property_row},
     editor::{BlockEditor, BlockEditorEvent},
+    notes::NoteStore,
     tasks::{Id, Status, Task, TaskStore},
 };
 
@@ -60,6 +61,8 @@ impl EventEmitter<DetailEvent> for TaskDetail {}
 
 pub struct TaskDetail {
     store: Entity<TaskStore>,
+    /// For mentions in the notes.
+    note_store: Entity<NoteStore>,
     task: Option<Id>,
     /// Full page instead of the side panel.
     full_page: bool,
@@ -97,7 +100,12 @@ impl Known {
 }
 
 impl TaskDetail {
-    pub fn new(store: Entity<TaskStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<TaskStore>,
+        note_store: Entity<NoteStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Task title"));
         let notes = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -109,6 +117,7 @@ impl TaskDetail {
             editor.set_compact(true, cx);
             // Files added to the notes go in `tasks/<id>/files/`.
             editor.set_files(Some("files".into()));
+            editor.set_notes(note_store.clone());
             editor
         });
         let due = cx.new(|cx| DatePickerState::new(window, cx).date_format("%a, %b %-d"));
@@ -159,6 +168,7 @@ impl TaskDetail {
 
         Self {
             store,
+            note_store,
             task: None,
             full_page: false,
             source_notes: false,
@@ -223,9 +233,14 @@ impl TaskDetail {
     }
 
     pub fn open(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(task) = self.store.read(cx).task(id).cloned() else {
+        let Some(mut task) = self.store.read(cx).task(id).cloned() else {
             return;
         };
+        if let Some(notes) = self.note_store.read(cx).relabel_mentions(&task.notes) {
+            self.store
+                .update(cx, |store, cx| store.relabel_notes(id, &notes, cx));
+            task.notes = notes;
+        }
         self.task = Some(id);
         self.source_notes = false;
         self.blocks

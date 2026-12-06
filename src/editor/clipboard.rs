@@ -55,7 +55,7 @@ impl BlockEditor {
     /// in between; a single block is left to the textarea (pasted as text).
     pub(super) fn paste_into_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
-        if self.slash.is_some() || !self.doc.blocks[ix].kind.is_text() {
+        if self.menu_open() || !self.doc.blocks[ix].kind.is_text() {
             return;
         }
         let id = self.doc.blocks[ix].id;

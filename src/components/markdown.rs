@@ -122,8 +122,9 @@ pub fn resolve_image(uri: &SharedUri, dir: &Path) -> ImageSource {
 }
 
 /// URLs open in the browser (or their app); a file path (relative to the note's folder,
-/// `~/`, absolute, `file://`) opens through [`super::file_editor::open_path`]. The click is
-/// claimed so an editor around the text doesn't also start editing the block.
+/// `~/`, absolute, `file://`) opens through [`super::file_editor::open_path`], except a link to
+/// another note (a mention), which opens it. The click is claimed so an editor around the text
+/// doesn't also start editing the block.
 pub fn open_link(
     url: &str,
     position: Point<Pixels>,
@@ -133,7 +134,9 @@ pub fn open_link(
 ) {
     claim_click(position);
     let target = crate::files::percent_decode(url);
-    if crate::files::is_local(&target) {
+    if let Some((id, section)) = crate::notes::mentions::note_link(&target, dir) {
+        window.dispatch_action(Box::new(crate::actions::OpenNote { id, section }), cx);
+    } else if crate::files::is_local(&target) {
         super::file_editor::open_path(crate::files::resolve(&target, dir), window, cx);
     } else {
         cx.open_url(url);

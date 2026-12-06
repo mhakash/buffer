@@ -13,6 +13,8 @@ pub struct Marks {
     pub code: bool,
     pub strike: bool,
     pub link: bool,
+    /// A link to a note (`crate::notes::mentions`).
+    pub mention: bool,
 }
 
 impl Marks {
@@ -22,6 +24,7 @@ impl Marks {
         self.code |= other.code;
         self.strike |= other.strike;
         self.link |= other.link;
+        self.mention |= other.mention;
     }
 }
 
@@ -320,11 +323,14 @@ pub(super) fn scan_all(src: &str) -> (Vec<Span>, Vec<Range<usize>>, Vec<Range<us
                     let (end, target) = (t.end, t.target.clone());
                     links.pop();
                     open.retain(|o| o.pos < start);
+                    let mention =
+                        crate::notes::mentions::note_target(&src[target.clone()]).is_some();
                     spans.push(Span {
                         open: start..start + 1,
                         close: i..end,
                         marks: Marks {
                             link: true,
+                            mention,
                             ..Marks::default()
                         },
                         target,
@@ -496,6 +502,11 @@ pub fn target_url(source: &str, span: &Span) -> String {
         .strip_prefix('<')
         .and_then(|r| r.strip_suffix('>'))
         .unwrap_or(raw);
+    unescape(raw)
+}
+
+/// Backslash escapes of punctuation resolved.
+fn unescape(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
     while let Some(c) = chars.next() {
@@ -538,6 +549,29 @@ pub fn link_span(source: &str, s: usize) -> Option<Span> {
         .0
         .into_iter()
         .find(|span| span.marks.link && span.open.start <= s && s <= span.close.end)
+}
+
+/// A `[label](url)` link (not a bare URL).
+pub struct LabelledLink {
+    /// The whole link, `[` to `)`.
+    pub range: Range<usize>,
+    /// The label's text, backslash escapes resolved (other Markdown kept).
+    pub label: String,
+    pub url: String,
+}
+
+/// Every `[label](url)` link in `source`, in order (none inside code spans).
+pub fn labelled_links(source: &str) -> Vec<LabelledLink> {
+    scan(source)
+        .0
+        .into_iter()
+        .filter(|s| s.marks.link && !s.open.is_empty())
+        .map(|s| LabelledLink {
+            range: s.open.start..s.close.end,
+            label: unescape(&source[s.content()]),
+            url: target_url(source, &s),
+        })
+        .collect()
 }
 
 /// Target of the link whose label holds source offset `s`.

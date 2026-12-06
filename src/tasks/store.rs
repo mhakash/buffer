@@ -231,6 +231,16 @@ impl TaskStore {
         }
     }
 
+    /// Rewrites the notes without counting it as an edit (mentions following renamed notes).
+    pub fn relabel_notes(&mut self, id: Id, notes: &str, cx: &mut Context<Self>) {
+        if let Some(task) = self.task_mut(id)
+            && task.notes != notes
+        {
+            task.notes = notes.to_string();
+            self.commit_notes(id, cx);
+        }
+    }
+
     /// Adds links (from quick add) to the end of the notes, skipping ones already there.
     pub fn add_links(&mut self, id: Id, urls: &[String], cx: &mut Context<Self>) {
         let Some(task) = self.task_mut(id) else {

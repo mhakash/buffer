@@ -58,7 +58,8 @@ exposed.
 - **Rewriting a note moves its sub-pages.** A sub-page is a page-link line in its parent's
   content, as with `/page`. If an agent replaces a note's content without those lines, the
   sub-pages go to the trash, the same as deleting their blocks in the editor. Tools that add
-  text append it instead.
+  text append it instead. Agents can write [mentions](notes.md#mentions) (`[@Title](12.md)`);
+  they don't move pages.
 - **Block scripts run only where you allowed them** (**Allow** on a block card): `run_block`
   fails in other workspaces. Saving a block type works anywhere.
 - **Unsaved edits on the Blocks page win:** if the agent saves the block type you're editing, the

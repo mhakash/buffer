@@ -289,22 +289,28 @@ impl Doc {
     }
 }
 
-/// `[Title](<id>.md)`, brackets in the title escaped.
+/// `[Title](<id>.md)`, brackets in the title escaped (and a leading `@`, which would make it a
+/// mention).
 pub fn page_markdown(id: u64, title: &str) -> String {
     let title = title
         .replace('\\', "\\\\")
         .replace('[', "\\[")
         .replace(']', "\\]")
         .replace('\n', " ");
+    let title = match title.strip_prefix('@') {
+        Some(rest) => format!("\\@{rest}"),
+        None => title,
+    };
     format!("[{title}]({id}.md)")
 }
 
-/// A line that is only a link to `<id>.md`: (id, title).
+/// A line that is only a link to `<id>.md`: (id, title). `[@Title](<id>.md)` is a mention, not
+/// a page block.
 pub fn page_link(line: &str) -> Option<(u64, String)> {
     let line = line.trim();
     let rest = line.strip_prefix('[')?.strip_suffix(".md)")?;
     let (title, id) = rest.rsplit_once("](")?;
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || title.starts_with('@') {
         return None;
     }
     let mut out = String::new();
@@ -834,7 +840,7 @@ mod tests {
         assert_eq!(doc.to_markdown(), md);
         assert_eq!(doc.page_ids(), vec![6, 7]);
         // Escaped titles write and read back the same.
-        for title in ["a](b", "x\\y", "[z]"] {
+        for title in ["a](b", "x\\y", "[z]", "@home"] {
             assert_eq!(
                 page_link(&page_markdown(3, title)),
                 Some((3, title.to_string()))
@@ -842,6 +848,7 @@ mod tests {
         }
         assert_eq!(page_link("[a](notes.md)"), None);
         assert_eq!(page_link("[a](5.md) more"), None);
+        assert_eq!(page_link("[@a](5.md)"), None);
 
         assert!(doc.retitle_page(6, "Budget"));
         assert!(!doc.retitle_page(6, "Budget"));

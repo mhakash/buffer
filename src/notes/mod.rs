@@ -12,6 +12,11 @@
 //! index in step on renames, moves, creates and deletes, and re-reads the open note's blocks
 //! when its body changes (a deleted block trashes the page, a pasted one moves it there).
 //! Invariant: a note with `parent: Some(p)` (p present) is listed in `p.children`.
+//!
+//! Mentions (`@`, [`mentions`]) are inline links to other notes; their labels follow page
+//! renames when the note holding them opens.
+
+pub mod mentions;
 
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 
@@ -482,11 +487,32 @@ impl NoteStore {
 
     // ---- bodies ----
 
-    /// Reads note `id`'s text and keeps it as the open note's; returns it.
+    /// Reads note `id`'s text and keeps it as the open note's; returns it. Mentions of pages
+    /// renamed since are relabelled (and saved).
     pub fn open(&mut self, id: NoteId) -> String {
-        let text = self.body(id);
+        let mut text = self.body(id);
+        let parts = split(&text);
+        if let Some(content) = self.relabel_mentions(parts.content) {
+            text = compose(parts.prefix, parts.title, &content);
+            self.write_body(id, text.clone());
+        }
         self.open = Some((id, text.clone()));
         text
+    }
+
+    /// `content` with its mentions showing the notes' current titles and headings; `None` if
+    /// none changed.
+    pub fn relabel_mentions(&self, content: &str) -> Option<String> {
+        let mut read: HashMap<NoteId, Vec<mentions::Section>> = HashMap::new();
+        mentions::relabel(
+            content,
+            |id| self.exists(id).then(|| self.note(id).map(Note::title))?,
+            |id| {
+                read.entry(id)
+                    .or_insert_with(|| mentions::sections(split(&self.body(id)).content))
+                    .clone()
+            },
+        )
     }
 
     /// The open note's text, if `id` is open.
@@ -1105,6 +1131,24 @@ mod tests {
         s.empty_trash();
         assert!(s.note(2).is_none() && s.note(3).is_none());
         assert!(s.children(Some(4)).is_empty());
+    }
+
+    #[test]
+    fn opening_a_note_relabels_its_mentions() {
+        let mut s = store(&[
+            (
+                1,
+                None,
+                "# One\n\nSee [@Old](2.md) and [@Old › Goals](2.md#goals)",
+            ),
+            (2, None, "# Two\n\n## Goals"),
+        ]);
+        assert_eq!(
+            s.open(1),
+            "# One\n\nSee [@Two](2.md) and [@Two › Goals](2.md#goals)"
+        );
+        assert_eq!(body(&s, 1), s.open(1));
+        assert!(s.children(Some(1)).is_empty());
     }
 
     #[test]

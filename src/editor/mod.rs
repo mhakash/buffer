@@ -13,6 +13,7 @@
 //! | `keys` | routes key actions to editing or selection handlers |
 //! | `editing` | keys inside the active block, Markdown shortcuts, inline marks |
 //! | `slash` | the `/` block menu (its own search field) |
+//! | `mention` | the `@` menu: mention a note or one of its sections |
 //! | `link_edit` | ⌘K link editor popover (title + URL fields) |
 //! | `table` | table cells: navigation, rows and columns |
 //! | `selection` | block selection by keyboard and mouse |
@@ -35,13 +36,19 @@ mod images;
 mod keymap;
 mod keys;
 mod link_edit;
+mod mention;
 pub mod model;
 mod ops;
 mod outline;
 mod render;
 mod rich;
 
-pub use rich::inline::link_markdown;
+pub use rich::inline::{labelled_links, link_markdown};
+
+/// Inline Markdown as it reads: markers and link targets hidden.
+pub fn display_text(inline: &str) -> String {
+    rich::inline::Inline::parse(inline).display
+}
 mod selection;
 mod slash;
 mod table;
@@ -58,6 +65,7 @@ use gpui_kit::{
     Subscription, Window, canvas, div, point, prelude::*, px,
 };
 
+use crate::notes::NoteStore;
 use block_menu::BlockMenu;
 use history::History;
 use model::{Doc, Kind, Table};
@@ -100,6 +108,12 @@ pub struct BlockEditor {
     slash_input: Entity<InputState>,
     /// Put back before the query when the menu closes unused (`/` when it was typed).
     slash_prefix: &'static str,
+    /// Notes `@` can mention (`None`: no `@` menu, as in task notes).
+    notes: Option<Entity<NoteStore>>,
+    /// The open `@` menu, its search field (focused while it's open) and list scroll.
+    mention: Option<mention::MentionMenu>,
+    mention_input: Entity<InputState>,
+    mention_scroll: ScrollHandle,
     /// The open link editor (⌘K) and its fields.
     link_edit: Option<link_edit::LinkEdit>,
     link_title: Entity<InputState>,
@@ -154,6 +168,7 @@ impl BlockEditor {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| RichTextState::new(window, cx));
         let slash_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search blocks"));
+        let mention_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search pages"));
         let link_title = cx.new(|cx| InputState::new(window, cx).placeholder("Link text"));
         let link_url = cx.new(|cx| InputState::new(window, cx).placeholder("Paste or type a link"));
         let focus_handle = cx.focus_handle();
@@ -166,6 +181,7 @@ impl BlockEditor {
             // Caret and selection changes repaint the block (the input isn't a view).
             cx.observe(&input, |_, _, cx| cx.notify()),
             cx.subscribe_in(&slash_input, window, Self::on_slash_input_event),
+            cx.subscribe_in(&mention_input, window, Self::on_mention_input_event),
             // Clicking away clears the selection (not while its menu has focus).
             cx.on_blur(&focus_handle, window, |this, _, cx| {
                 if this.block_menu.is_none() && this.selection.take().is_some() {
@@ -182,6 +198,10 @@ impl BlockEditor {
             slash_scroll: ScrollHandle::new(),
             slash_input,
             slash_prefix: "",
+            notes: None,
+            mention: None,
+            mention_input,
+            mention_scroll: ScrollHandle::new(),
             link_edit: None,
             link_title,
             link_url,
@@ -215,6 +235,7 @@ impl BlockEditor {
         self.dir = dir;
         self.active = None;
         self.slash = None;
+        self.mention = None;
         self.selection = None;
         self.block_menu = None;
         self.history.clear();
@@ -223,6 +244,11 @@ impl BlockEditor {
 
     pub fn set_pages(&mut self, pages: bool) {
         self.pages = pages;
+    }
+
+    /// Notes `@` offers to mention.
+    pub fn set_notes(&mut self, notes: Entity<NoteStore>) {
+        self.notes = Some(notes);
     }
 
     /// Turns block `block` (the one `/page` was picked on) into a link to note `note`; returns
@@ -266,6 +292,8 @@ impl BlockEditor {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.slash.is_some() {
             self.slash_input.update(cx, |i, cx| i.focus(window, cx));
+        } else if self.mention.is_some() {
+            self.mention_input.update(cx, |i, cx| i.focus(window, cx));
         } else if self.active.is_some() {
             self.input.update(cx, |i, cx| i.focus(window, cx));
         } else if self.selection.is_some() {
@@ -313,6 +341,7 @@ impl BlockEditor {
             self.doc = doc;
             self.active = None;
             self.slash = None;
+            self.mention = None;
             self.selection = None;
             self.focus_handle.focus(window, cx);
             self.changed(cx);
@@ -372,6 +401,7 @@ impl BlockEditor {
         self.active = Some(ix);
         self.typed = false;
         self.slash = None;
+        self.mention = None;
         self.selection = None;
         let text = if block.kind == Kind::Table {
             let table = Table::parse(&block.text);
@@ -409,6 +439,7 @@ impl BlockEditor {
         }
         if self.active.take().is_some() {
             self.slash = None;
+            self.mention = None;
             cx.notify();
         }
     }
@@ -494,10 +525,11 @@ impl BlockEditor {
 }
 
 impl BlockEditor {
-    /// After a blur: editing ends unless focus is still in the block or its `/` menu.
+    /// After a blur: editing ends unless focus is still in the block or its `/` or `@` menu.
     fn deactivate_if_unfocused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.input.focus_handle(cx).is_focused(window)
             && !self.slash_input.focus_handle(cx).is_focused(window)
+            && !self.mention_input.focus_handle(cx).is_focused(window)
             && !self.link_edit_focused(window, cx)
         {
             self.deactivate(cx);
@@ -574,6 +606,7 @@ impl Render for BlockEditor {
             )
             .children(self.render_block_menu())
             .children(self.render_link_edit(&theme, cx))
+            .children(self.render_mention(&theme, cx))
     }
 }
 

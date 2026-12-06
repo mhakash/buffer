@@ -291,7 +291,8 @@ pub fn local_links(markdown: &str) -> Vec<LocalLink> {
             };
             rest = &after[used..];
             let target = percent_decode(target.trim());
-            if is_local(&target) && !out.iter().any(|l| l.target == target) {
+            let note = crate::notes::mentions::note_target(&target).is_some();
+            if is_local(&target) && !note && !out.iter().any(|l| l.target == target) {
                 out.push(LocalLink { label, target });
             }
         }
@@ -387,7 +388,7 @@ mod tests {
         );
         assert_eq!(markdown_link("a.PNG", "1/a.PNG"), "![a.PNG](<1/a.PNG>)");
         let md = "See [spec](<3/my spec.pdf>) and [site](https://x.io), ![](a%20b.png)\n\
-                  ```\n[not](this.txt)\n```\n[Sub-page](12.md)\n[again](<3/my spec.pdf>) [abs](/tmp/x.log) [top](#h)";
+                  ```\n[not](this.txt)\n```\n[Sub-page](12.md)\nsee [@Plan](12.md#goals) [again](<3/my spec.pdf>) [abs](/tmp/x.log) [top](#h)";
         let links = local_links(md);
         let targets: Vec<_> = links.iter().map(|l| l.target.as_str()).collect();
         assert_eq!(targets, ["3/my spec.pdf", "a b.png", "/tmp/x.log"]);

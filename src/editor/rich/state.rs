@@ -487,21 +487,43 @@ impl RichTextState {
                     code: a.code && m.code,
                     strike: a.strike && m.strike,
                     link: a.link || m.link,
+                    mention: a.mention || m.mention,
                 }))
             });
         Some((all.unwrap_or_default(), point(at.x, at.y - px(6.))))
     }
 
-    /// Link card under the link holding the caret: (URL, a bare URL, where the card goes in
-    /// window coordinates). Positions come from the last frame's layout.
-    pub(super) fn link_card(&self) -> Option<(String, bool, Point<Pixels>)> {
+    /// Link card under the link holding the caret: (URL, its label as shown, a bare URL, where
+    /// the card goes in window coordinates). Positions come from the last frame's layout.
+    pub(super) fn link_card(&self) -> Option<(String, String, bool, Point<Pixels>)> {
         let (span, url) = self.link_at_caret()?;
         let at = self.position_of(self.inline.to_display(span.open.end))?;
+        let content = span.content();
+        let label = self.display()
+            [self.inline.to_display(content.start)..self.inline.to_display(content.end)]
+            .to_string();
         Some((
             url,
+            label,
             span.open.is_empty(),
             point(at.x, at.y + self.line_height() + px(4.)),
         ))
+    }
+
+    /// Just under source offset `s`, in window coordinates: where a popover for it goes. From
+    /// the last frame's layout, which may predate text typed after `s` (that doesn't move it).
+    pub fn point_below(&self, s: usize) -> Option<Point<Pixels>> {
+        let d = self.inline.to_display(s.min(self.source.len()));
+        let (layout, text) = self.layout.as_ref()?;
+        if text.get(..d)? != self.display().get(..d)? {
+            return None;
+        }
+        let at = if text.is_empty() {
+            self.bounds?.origin
+        } else {
+            layout.position_for_index(d)?
+        };
+        Some(point(at.x, at.y + layout.line_height() + px(4.)))
     }
 
     /// Turn the link holding the caret back into its label.
