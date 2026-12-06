@@ -21,6 +21,8 @@ actions!(
         NewWorkspace,
         ToggleSidebar,
         SearchNotes,
+        GoBack,
+        GoForward,
     ]
 );
 
@@ -47,6 +49,11 @@ pub fn init(cx: &mut App) {
         bind("secondary-shift-n", NewNote, cx),
         bind("secondary-shift-f", ToggleTimer, cx),
         bind("secondary-,", ShowSettings, cx),
+        bind("secondary-[", GoBack, cx),
+        bind("secondary-]", GoForward, cx),
+        // Over the kit's outdent / indent in text inputs (registered later, so these win).
+        bind_in("secondary-[", GoBack, "Input", cx),
+        bind_in("secondary-]", GoForward, "Input", cx),
     ];
     cx.bind_keys(bindings);
 
@@ -75,6 +82,9 @@ pub fn init(cx: &mut App) {
             MenuItem::action("Focus", ShowFocus),
             MenuItem::action("Settings", ShowSettings),
             MenuItem::separator(),
+            MenuItem::action("Back", GoBack),
+            MenuItem::action("Forward", GoForward),
+            MenuItem::separator(),
             MenuItem::action("Search Notes", SearchNotes),
             MenuItem::action("Toggle Sidebar", ToggleSidebar),
             MenuItem::action("Toggle Light/Dark", ToggleTheme),
@@ -86,4 +96,19 @@ pub fn init(cx: &mut App) {
 fn bind(keys: &str, action: impl Action, cx: &App) -> KeyBinding {
     KeyBinding::load(keys, Box::new(action), None, false, None, cx)
         .unwrap_or_else(|err| panic!("invalid key binding {keys}: {err:?}"))
+}
+
+/// [`bind`] in key context `context`.
+fn bind_in(keys: &str, action: impl Action, context: &str, cx: &App) -> KeyBinding {
+    let predicate = gpui_kit::KeyBindingContextPredicate::parse(context)
+        .unwrap_or_else(|err| panic!("invalid key context {context}: {err:?}"));
+    KeyBinding::load(
+        keys,
+        Box::new(action),
+        Some(predicate.into()),
+        false,
+        None,
+        cx,
+    )
+    .unwrap_or_else(|err| panic!("invalid key binding {keys}: {err:?}"))
 }

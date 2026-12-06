@@ -4,6 +4,7 @@ mod components;
 mod editor;
 mod files;
 mod focus;
+mod history;
 mod mcp;
 mod net;
 mod notes;

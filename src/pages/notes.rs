@@ -6,6 +6,8 @@
 //! note or one of its sections (`notes::mentions`); the notes mentioning this one are listed at
 //! the end, read from the files in the background when it opens.
 
+use std::collections::HashMap;
+
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Size, Theme,
     button::{Button, ButtonRounded, ButtonVariants},
@@ -15,8 +17,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, SharedString,
-    Subscription, Task, Window, assets::IconName, div, prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, Pixels,
+    SharedString, Subscription, Task, Window, assets::IconName, div, point, prelude::*, px, rgb,
 };
 
 use super::{
@@ -72,6 +74,8 @@ pub struct NotesPage {
     _references: Option<Task<()>>,
     /// Where to scroll once the note just opened is laid out: a heading's slug, or the top.
     pending_jump: Option<Option<String>>,
+    /// How far each note left this session was scrolled, for going back to it.
+    scrolled: HashMap<NoteId, Pixels>,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -214,6 +218,7 @@ impl NotesPage {
             references: Vec::new(),
             _references: None,
             pending_jump: None,
+            scrolled: HashMap::new(),
             _subscriptions: subscriptions,
         };
         this.ensure_selection(window, cx);
@@ -340,6 +345,29 @@ impl NotesPage {
         cx.notify();
     }
 
+    /// Back on note `id` by going back or forward: scrolled where it was left.
+    pub fn revisit(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected == Some(id) {
+            return;
+        }
+        self.select(id, window, cx);
+        let Some(&y) = self.scrolled.get(&id) else {
+            return;
+        };
+        // The offset is clamped to the content, which is laid out a frame later.
+        cx.on_next_frame(window, move |_, window, cx| {
+            cx.on_next_frame(window, move |this, window, _| {
+                if this.selected == Some(id) {
+                    let scroll = this.drag_scroll.handle();
+                    let y = y.max(-scroll.max_offset().y).min(px(0.));
+                    scroll.set_offset(point(scroll.offset().x, y));
+                    window.refresh();
+                }
+            });
+        });
+        cx.notify();
+    }
+
     fn follow_jump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(section) = self.pending_jump.take() else {
             return;
@@ -390,6 +418,10 @@ impl NotesPage {
     }
 
     fn show(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(left) = self.selected {
+            let y = self.drag_scroll.handle().offset().y;
+            self.scrolled.insert(left, y);
+        }
         self.selected = Some(id);
         cx.emit(NoteSelected(Some(id)));
         self.source = false;

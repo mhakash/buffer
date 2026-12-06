@@ -6,6 +6,7 @@
 |---|---|
 | ⌘N / ⌘⇧N | New task (focus composer) / new note |
 | ⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘, | Tasks / Notes / Blocks / Focus / Settings |
+| ⌘[ / ⌘] | Back / forward through the pages, notes and tasks you visited, like a browser (also the arrows next to the sidebar button, a mouse's back/forward buttons, View menu). A note comes back scrolled where you left it; places deleted since are skipped. Works while editing text too (it replaces the kit's outdent/indent there) |
 | ⌘P | Search notes (sidebar search field) |
 | ⌘\ | Hide/show the sidebar (also the button left of the title bar; drag its right edge to resize, width is remembered) |
 | ⌘⇧F | Start/pause focus timer |

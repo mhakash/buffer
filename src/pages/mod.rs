@@ -11,7 +11,7 @@ use gpui_kit::assets::IconName;
 pub use blocks::BlocksPage;
 pub use focus::FocusPage;
 pub use note_tree::{NoteTree, ROW_H as TREE_ROW_H, TreeEvent};
-pub use notes::NotesPage;
+pub use notes::{NoteSelected, NotesPage};
 pub use settings::SettingsPage;
 pub use task_detail::{
     DetailEvent, OpenTask, PANEL_DEFAULT_W, PANEL_MIN_W, ResizeGhost, ResizePanel, TaskDetail,

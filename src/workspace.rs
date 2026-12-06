@@ -10,22 +10,24 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnimationExt, AnyView, Context, DragMoveEvent, Entity, FocusHandle, FontWeight, SharedString,
-    SpringAnimation, SpringConfig, StyleRefinement, Subscription, Task, Window, assets::IconName,
-    div, prelude::*, px,
+    AnimationExt, AnyView, Context, DragMoveEvent, Entity, FocusHandle, FontWeight, MouseButton,
+    NavigationDirection, SharedString, SpringAnimation, SpringConfig, StyleRefinement,
+    Subscription, Task, Window, assets::IconName, div, prelude::*, px,
 };
 
 use crate::{
     actions::{
-        CloseWindow, NewNote, NewTask, NewWorkspace, OpenNote, SearchNotes, ShowBlocks, ShowFocus,
-        ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        CloseWindow, GoBack, GoForward, NewNote, NewTask, NewWorkspace, OpenNote, SearchNotes,
+        ShowBlocks, ShowFocus, ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{aurora::Aurora, fx, icon_button, lightbox},
     focus::FocusTimer,
+    history::History,
     notes::{NoteId, NoteStore},
     pages::{
-        BlocksPage, DetailEvent, FocusPage, NoteTree, NotesPage, OpenTask, PANEL_MIN_W, Page,
-        ResizeGhost, ResizePanel, SettingsPage, TaskDetail, TasksPage, TreeEvent,
+        BlocksPage, DetailEvent, FocusPage, NoteSelected, NoteTree, NotesPage, OpenTask,
+        PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SettingsPage, TaskDetail, TasksPage,
+        TreeEvent,
     },
     prefs, session,
     tasks::TaskStore,
@@ -69,6 +71,20 @@ pub struct Workspace {
     /// Coming back to the app picks up block types changed on disk meanwhile.
     _activation: Subscription,
     _subscriptions: Vec<Subscription>,
+    /// Places shown, for back / forward (⌘[ ⌘]).
+    history: History<Place>,
+    /// Going back or forward: the changes it makes aren't new places.
+    revisiting: bool,
+}
+
+/// Where the window is, as back / forward return to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Place {
+    page: Page,
+    /// The open note, on the Notes page.
+    note: Option<NoteId>,
+    /// The open task, on pages that show one.
+    task: Option<crate::tasks::Id>,
 }
 
 /// Everything that belongs to one workspace; rebuilt when the active workspace changes.
@@ -110,6 +126,7 @@ impl Content {
             cx.subscribe_in(&notes, window, |this, _, e: &OpenTask, window, cx| {
                 this.open_task(e.0, window, cx)
             }),
+            cx.subscribe(&notes, |this, _, _: &NoteSelected, cx| this.track(cx)),
             cx.subscribe_in(
                 &tree,
                 window,
@@ -129,6 +146,7 @@ impl Content {
             cx.subscribe(&detail, |this, _, event: &DetailEvent, cx| match event {
                 DetailEvent::Close => {
                     this.tasks.update(cx, |t, cx| t.set_selected(None, cx));
+                    this.track(cx);
                     cx.notify();
                 }
                 DetailEvent::Layout => cx.notify(),
@@ -230,6 +248,8 @@ impl Workspace {
             _registry: registry,
             _activation: activation,
             _subscriptions: content.subscriptions,
+            history: History::default(),
+            revisiting: false,
         }
     }
 
@@ -244,6 +264,8 @@ impl Workspace {
         self.settings = content.settings;
         self.detail = content.detail;
         self._subscriptions = content.subscriptions;
+        // Its places belong to the old workspace.
+        self.history = History::default();
     }
 
     /// The active workspace changed: drop every store and page and load them from the new root.
@@ -314,7 +336,80 @@ impl Workspace {
                 self.focus_handle.focus(window, cx);
             }
         }
+        self.track(cx);
         cx.notify();
+    }
+
+    /// The place shown now.
+    fn place(&self, cx: &gpui_kit::App) -> Place {
+        Place {
+            page: self.active,
+            note: (self.active == Page::Notes)
+                .then(|| self.notes.read(cx).selected())
+                .flatten(),
+            task: self
+                .active
+                .shows_task_detail()
+                .then(|| self.detail.read(cx).task_id())
+                .flatten(),
+        }
+    }
+
+    /// The place may have changed: record it once the current changes settle (opening a note
+    /// from a task switches page, then note), so one jump is one step back.
+    fn track(&self, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        cx.defer(move |cx| {
+            this.update(cx, |this, cx| {
+                if !this.revisiting {
+                    let place = this.place(cx);
+                    this.history.visit(place);
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+    }
+
+    /// Back (or forward) to the last place that still exists.
+    fn go(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let notes = self.notes.read(cx).store().read(cx);
+        let tasks = self.store.read(cx);
+        let exists = |p: &Place| {
+            p.note.is_none_or(|id| notes.exists(id))
+                && p.task.is_none_or(|id| tasks.task(id).is_some())
+        };
+        let place = if back {
+            self.history.back(exists)
+        } else {
+            self.history.forward(exists)
+        };
+        let Some(place) = place else {
+            return;
+        };
+        self.revisiting = true;
+        self.navigate(place.page, window, cx);
+        if let Some(id) = place.note {
+            self.notes.update(cx, |n, cx| n.revisit(id, window, cx));
+        }
+        match place.task {
+            Some(id) => self.open_task(id, window, cx),
+            None if place.page.shows_task_detail() && self.detail.read(cx).task_id().is_some() => {
+                self.detail.update(cx, |d, cx| d.close(cx))
+            }
+            None => {}
+        }
+        // After the changes' own `track`s (queued first).
+        let this = cx.weak_entity();
+        cx.defer(move |cx| {
+            this.update(cx, |this, cx| {
+                this.revisiting = false;
+                let place = this.place(cx);
+                this.history.arrive(place);
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
     /// The stores pages edit, for MCP tool calls.
@@ -337,6 +432,7 @@ impl Workspace {
         }
         self.detail.update(cx, |d, cx| d.open(id, window, cx));
         self.tasks.update(cx, |t, cx| t.set_selected(Some(id), cx));
+        self.track(cx);
         cx.notify();
     }
 
@@ -364,6 +460,7 @@ impl Workspace {
                 .update(cx, |blocks, cx| blocks.focus(window, cx)),
             Page::Focus | Page::Settings => self.focus_handle.focus(window, cx),
         }
+        self.track(cx);
         cx.notify();
     }
 
@@ -384,22 +481,28 @@ impl Workspace {
             .bg(theme.transparent)
             .border_b_0()
             .child(
-                icon_button(
-                    "toggle-sidebar",
-                    if hidden {
-                        IconName::PanelLeftOpen
-                    } else {
-                        IconName::PanelLeftClose
-                    },
-                    theme.muted_foreground,
-                    if hidden {
-                        "Show sidebar (⌘\\)"
-                    } else {
-                        "Hide sidebar (⌘\\)"
-                    },
-                )
-                .xsmall()
-                .on_click(|_, _, cx| toggle_sidebar(cx)),
+                h_flex()
+                    .gap_0p5()
+                    .child(
+                        icon_button(
+                            "toggle-sidebar",
+                            if hidden {
+                                IconName::PanelLeftOpen
+                            } else {
+                                IconName::PanelLeftClose
+                            },
+                            theme.muted_foreground,
+                            if hidden {
+                                "Show sidebar (⌘\\)"
+                            } else {
+                                "Hide sidebar (⌘\\)"
+                            },
+                        )
+                        .xsmall()
+                        .on_click(|_, _, cx| toggle_sidebar(cx)),
+                    )
+                    .child(self.history_button(true, theme, cx))
+                    .child(self.history_button(false, theme, cx)),
             )
             .child(
                 h_flex()
@@ -416,6 +519,29 @@ impl Workspace {
                             .child(now.format("%H:%M").to_string()),
                     ),
             )
+    }
+
+    /// Back or forward arrow; faint when there's nowhere to go.
+    fn history_button(
+        &self,
+        back: bool,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let enabled = if back {
+            self.history.can_go_back()
+        } else {
+            self.history.can_go_forward()
+        };
+        let (id, icon, tooltip) = if back {
+            ("go-back", IconName::ChevronLeft, "Back (⌘[)")
+        } else {
+            ("go-forward", IconName::ChevronRight, "Forward (⌘])")
+        };
+        icon_button(id, icon, theme.muted_foreground, tooltip)
+            .xsmall()
+            .when(!enabled, |b| b.opacity(0.35))
+            .on_click(cx.listener(move |this, _, window, cx| this.go(back, window, cx)))
     }
 
     /// Notion-style workspace switcher: logo, workspace name, menu on click.
@@ -777,6 +903,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleTimer, _, cx| {
                 this.timer.update(cx, |timer, cx| timer.toggle(cx));
             }))
+            .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go(true, window, cx)))
+            .on_action(cx.listener(|this, _: &GoForward, window, cx| this.go(false, window, cx)))
+            // A mouse's back / forward buttons.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| this.go(true, window, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, window, cx| this.go(false, window, cx)),
+            )
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(|_: &ToggleSidebar, _, cx| toggle_sidebar(cx))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
