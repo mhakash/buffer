@@ -36,6 +36,11 @@ impl Selection {
         self.anchor.min(self.head)..self.anchor.max(self.head) + 1
     }
 
+    /// The end that moves with shift-arrows.
+    pub fn head(&self) -> usize {
+        self.head
+    }
+
     pub fn contains(&self, ix: usize) -> bool {
         self.range().contains(&ix)
     }
@@ -58,6 +63,7 @@ impl BlockEditor {
             head: sel.head.min(last),
         });
         self.focus_handle.focus(window, cx);
+        self.reveal.set(true);
         cx.notify();
     }
 

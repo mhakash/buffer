@@ -700,6 +700,12 @@ impl RichTextState {
         layout.position_for_index(d.min(self.display().len()))
     }
 
+    /// Window top and bottom of the caret's line in the last layout.
+    pub fn caret_span(&self) -> Option<(Pixels, Pixels)> {
+        let top = self.position_of(self.cursor())?.y;
+        Some((top, top + self.line_height()))
+    }
+
     pub(super) fn line_height(&self) -> Pixels {
         self.layout().map_or(px(20.), TextLayout::line_height)
     }

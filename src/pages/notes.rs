@@ -91,8 +91,10 @@ impl NotesPage {
                 .auto_grow(12, 5000)
                 .placeholder("Write in Markdown: # headings, - [ ] checklists, `code`, links…")
         });
+        let drag_scroll = DragScroll::default();
         let blocks = cx.new(|cx| {
             let mut editor = BlockEditor::new(window, cx);
+            editor.set_scroll(drag_scroll.handle());
             editor.set_pages(true);
             editor.set_notes(store.clone());
             editor
@@ -212,7 +214,7 @@ impl NotesPage {
             title,
             editor,
             focus_handle: cx.focus_handle(),
-            drag_scroll: DragScroll::default(),
+            drag_scroll,
             outline: Outline::default(),
             known_text: String::new(),
             references: Vec::new(),

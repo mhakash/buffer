@@ -140,6 +140,10 @@ pub struct BlockEditor {
     dir: PathBuf,
     /// Smaller type and a grip-only gutter, for the task side panel.
     compact: bool,
+    /// The host's scroll area holding the editor (`set_scroll`).
+    scroll: Option<ScrollHandle>,
+    /// A key was pressed: scroll the caret (or selected block) into view once laid out.
+    reveal: std::cell::Cell<bool>,
     /// Subfolder of `dir` that added files are copied into (`files::set_files`).
     files: Option<String>,
     /// The host has sub-pages: `/page` is offered (notes, not task notes).
@@ -178,8 +182,13 @@ impl BlockEditor {
             cx.subscribe_in(&input, window, Self::on_format),
             cx.subscribe_in(&link_title, window, Self::on_link_input_event),
             cx.subscribe_in(&link_url, window, Self::on_link_input_event),
-            // Caret and selection changes repaint the block (the input isn't a view).
-            cx.observe(&input, |_, _, cx| cx.notify()),
+            // Caret and selection changes repaint the block (the input isn't a view), and keep
+            // the caret in view: arrow keys are dispatched as actions, never reaching a raw
+            // `capture_key_down`, so this observer is the one place every caret move surfaces.
+            cx.observe(&input, |this, _, cx| {
+                this.reveal.set(true);
+                cx.notify();
+            }),
             cx.subscribe_in(&slash_input, window, Self::on_slash_input_event),
             cx.subscribe_in(&mention_input, window, Self::on_mention_input_event),
             // Clicking away clears the selection (not while its menu has focus).
@@ -218,6 +227,8 @@ impl BlockEditor {
             focus_handle,
             dir: PathBuf::new(),
             compact: false,
+            scroll: None,
+            reveal: std::cell::Cell::new(false),
             files: None,
             pages: false,
             resize: None,
@@ -240,6 +251,66 @@ impl BlockEditor {
         self.block_menu = None;
         self.history.clear();
         cx.notify();
+    }
+
+    /// The scroll area the editor grows inside; keyboard moves keep the caret visible in it.
+    pub fn set_scroll(&mut self, scroll: ScrollHandle) {
+        self.scroll = Some(scroll);
+    }
+
+    /// Window top and bottom of what the keyboard is on: the caret's line, else the active or
+    /// selected block (last frame's layout).
+    fn focus_span(&self, cx: &App) -> Option<(Pixels, Pixels)> {
+        let ix = self.active.or(self.selection.map(|s| s.head()))?;
+        let row = self.row_bounds.borrow().get(ix).copied()?;
+        let caret = self
+            .active
+            .and_then(|_| self.input.read(cx).caret_span())
+            .filter(|(top, bottom)| *top >= row.top() && *bottom <= row.bottom());
+        Some(caret.unwrap_or((row.top(), row.bottom())))
+    }
+
+    /// After layout: scroll just enough to bring the focus span into view (with a margin).
+    fn reveal_canvas(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        const MARGIN: f32 = 48.;
+        let editor = cx.weak_entity();
+        canvas(
+            move |_, window, cx| {
+                let Some(editor) = editor.upgrade() else {
+                    return;
+                };
+                let editor = editor.read(cx);
+                if !editor.reveal.replace(false) {
+                    return;
+                }
+                let (Some(scroll), Some((top, bottom))) =
+                    (editor.scroll.clone(), editor.focus_span(cx))
+                else {
+                    return;
+                };
+                let view = scroll.bounds();
+                let margin = px(MARGIN).min(view.size.height / 4.);
+                let above = top - (view.top() + margin);
+                let below = bottom - (view.bottom() - margin);
+                // Positive = scroll down; a span taller than the view keeps its top in view.
+                let delta = if above < px(0.) {
+                    above
+                } else if below > px(0.) {
+                    below.min(above)
+                } else {
+                    return;
+                };
+                let offset = scroll.offset();
+                let y = (offset.y - delta).max(-scroll.max_offset().y).min(px(0.));
+                if y != offset.y {
+                    scroll.set_offset(point(offset.x, y));
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
     }
 
     pub fn set_pages(&mut self, pages: bool) {
@@ -429,6 +500,7 @@ impl BlockEditor {
             input.set_selected_range(offset..offset, cx);
             input.focus(window, cx);
         });
+        self.reveal.set(true);
         cx.notify();
     }
 
@@ -607,6 +679,8 @@ impl Render for BlockEditor {
             .children(self.render_block_menu())
             .children(self.render_link_edit(&theme, cx))
             .children(self.render_mention(&theme, cx))
+            // Last, so the rows and the caret are laid out when it runs.
+            .child(self.reveal_canvas(cx))
     }
 }
 

@@ -112,8 +112,10 @@ impl TaskDetail {
                 .auto_grow(8, 400)
                 .placeholder("Markdown: # headings, **bold**, - [ ] checklists, `code`, links…")
         });
+        let drag_scroll = DragScroll::default();
         let blocks = cx.new(|cx| {
             let mut editor = BlockEditor::new(window, cx);
+            editor.set_scroll(drag_scroll.handle());
             editor.set_compact(true, cx);
             // Files added to the notes go in `tasks/<id>/files/`.
             editor.set_files(Some("files".into()));
@@ -176,7 +178,7 @@ impl TaskDetail {
             title,
             notes,
             due,
-            drag_scroll: DragScroll::default(),
+            drag_scroll,
             outline: Outline::default(),
             known: None,
             _subscriptions: subscriptions,
