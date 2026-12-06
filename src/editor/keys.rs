@@ -161,7 +161,7 @@ impl BlockEditor {
     fn vertical(&mut self, step: isize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editing() {
             cx.stop_propagation();
-            if extend || !self.step_from_page(step, window, cx) {
+            if extend || !self.step_past_whole(step, window, cx) {
                 self.sel_move(step, extend, window, cx);
             }
         } else if extend {

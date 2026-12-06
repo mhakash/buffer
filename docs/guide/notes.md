@@ -59,7 +59,7 @@ the file stays yours.
 | Enter / ⇧Enter | New block (lists continue; Enter on an empty item leaves the list) / line break |
 | Extra blank lines | Blank lines beyond the one Markdown needs between blocks show as empty text blocks in Rich text (Enter on an empty line adds one) and are saved as extra blank lines |
 | Backspace at start | Turn into text, then join with the block above |
-| ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
+| ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks (a sub-page, diagram or image row is selected, not opened: Enter opens the page, or the diagram/image full-window; hover Edit for a diagram's source) · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
 | ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link (⌘K on a link edits its title and URL; pasting a URL over selected text links it). Selecting text also shows a toolbar with the same actions. A format applies to the whole selection (removed only if all of it has it already); overlaps merge and spaces stay outside the markers |
 | ⌘Enter in code | Leave the code block |
 | Esc while editing · ⇧↑/⇧↓ at a block's edge | Select the block (then ↑↓ move, ⇧↑↓ extend, Enter edits, Esc leaves) |
@@ -107,7 +107,7 @@ Task notes and notes render the same Markdown, plus:
 | `![](https://…)` | Remote image (fetched by the app) |
 | `![](file.png)`, `~/…`, `/abs/…`, `file://…` | Local image; relative paths resolve against the note's folder (`notes/` or `tasks/<id>/`) |
 
-Click a diagram, or an image on its own line, to open it full-window; click or Esc closes. A diagram's top corner (on hover) has **Edit** (its source).
+Click a diagram, or an image on its own line, to open it full-window; click or Esc closes. Images side by side open together: ←/→ (or the side arrows) step through them, and thumbnails along the bottom jump to one. A diagram's top corner (on hover) has **Edit** (its source).
 
 Images and diagrams download from the full view (⤓ next to ✕), from their hover ⤓ (**Download** on a diagram), or from **Download as** in the block's ⋮⋮ menu (a row of one image, or a diagram). Pick PNG, JPG or WebP — plus SVG when the image is one (an `.svg` file or a diagram) — then where to save. A bitmap kept in its own format is saved as is; SVGs become bitmaps at 2×, and transparency turns white in a JPG. Diagrams are drawn in the current theme on their card background. The full view's copy button (⧉, a ✓ once done) puts the image on the clipboard as a PNG.
 

@@ -536,6 +536,15 @@ fn open_diagram(diagram: &Rendered, window: &mut Window, cx: &mut App) {
     );
 }
 
+/// Opens the diagram drawn from `source` in the full view; false when it doesn't parse.
+pub fn open_mermaid(source: &str, window: &mut Window, cx: &mut App) -> bool {
+    let Ok(diagram) = render_diagram(source, cx.theme(), cx.text_system().clone()) else {
+        return false;
+    };
+    open_diagram(&diagram, window, cx);
+    true
+}
+
 /// The name a downloaded diagram is offered under.
 const DIAGRAM_NAME: &str = "diagram";
 

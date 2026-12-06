@@ -341,18 +341,19 @@ impl BlockEditor {
                     host,
                 ))
                 // A fill would only show around the opaque card: a selected diagram gets a
-                // ring on the card's edge instead (inset by the card's `my_2`).
+                // ring just outside the card instead (the card is inset by its `my_2`), as
+                // images get.
                 .when(kind.is_diagram() && self.is_selected(ix), |d| {
                     d.child(
                         div()
                             .absolute()
-                            .top(rems(0.5))
-                            .bottom(rems(0.5))
-                            .left_0()
-                            .right_0()
+                            .top(rems(0.3125))
+                            .bottom(rems(0.3125))
+                            .left(px(-3.))
+                            .right(px(-3.))
                             .rounded_2xl()
                             .border_2()
-                            .border_color(theme.primary.opacity(0.5)),
+                            .border_color(theme.primary),
                     )
                 })
                 .when(kind.is_diagram(), |d| {

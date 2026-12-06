@@ -289,8 +289,20 @@ impl BlockEditor {
         None
     }
 
-    /// Arrow keys arriving at block `next` from the `step` side: edit it from that end, or,
-    /// for a sub-page (no caret), select it so Enter opens it and the next arrow moves on.
+    /// Blocks the arrow keys select rather than edit: a sub-page (no caret), and a diagram or
+    /// a row of images (editing would swap the picture for its source; their Edit does that).
+    fn steps_whole(&self, ix: usize) -> bool {
+        self.doc.blocks.get(ix).is_some_and(|b| match b.kind {
+            Kind::Page(_) => true,
+            ref k if k.is_diagram() => true,
+            Kind::Paragraph => super::images::parse(&b.text).is_some(),
+            _ => false,
+        })
+    }
+
+    /// Arrow keys arriving at block `next` from the `step` side: edit it from that end, or
+    /// select a block that [`Self::steps_whole`], so Enter opens it and the next arrow moves
+    /// on.
     pub(super) fn step_into(
         &mut self,
         next: usize,
@@ -298,7 +310,7 @@ impl BlockEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.doc.blocks[next].kind, Kind::Page(_)) {
+        if self.steps_whole(next) {
             self.select(Selection::one(next), window, cx);
         } else {
             let caret = if step < 0 { Caret::End } else { Caret::Start };
@@ -306,9 +318,10 @@ impl BlockEditor {
         }
     }
 
-    /// A single selected sub-page and an arrow: on to the neighbouring block, as if the caret
-    /// had passed through the page. False when that doesn't apply.
-    pub(super) fn step_from_page(
+    /// A single selected block that [`Self::steps_whole`] and an arrow: on to the
+    /// neighbouring block, as if the caret had passed through it. False when that doesn't
+    /// apply.
+    pub(super) fn step_past_whole(
         &mut self,
         step: isize,
         window: &mut Window,
@@ -318,12 +331,8 @@ impl BlockEditor {
             return false;
         };
         let range = sel.range();
-        let on_page = range.len() == 1
-            && matches!(
-                self.doc.blocks.get(range.start).map(|b| &b.kind),
-                Some(Kind::Page(_))
-            );
-        let Some(next) = on_page.then(|| self.neighbour(range.start, step)).flatten() else {
+        let whole = range.len() == 1 && self.steps_whole(range.start);
+        let Some(next) = whole.then(|| self.neighbour(range.start, step)).flatten() else {
             return false;
         };
         self.step_into(next, step, window, cx);
@@ -379,7 +388,7 @@ impl BlockEditor {
         cx: &mut Context<Self>,
     ) {
         let Some(ix) = self.active else {
-            if self.step_from_page(step, window, cx) {
+            if self.step_past_whole(step, window, cx) {
                 cx.stop_propagation();
             }
             return;

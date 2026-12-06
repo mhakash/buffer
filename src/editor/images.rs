@@ -85,6 +85,21 @@ pub(super) fn parse(text: &str) -> Option<Vec<ImageRef>> {
     (!out.is_empty()).then_some(out)
 }
 
+/// A row's images as full-view gallery items.
+fn gallery(images: &[ImageRef], dir: &std::path::Path) -> Vec<lightbox::Item> {
+    images
+        .iter()
+        .map(|image| {
+            let source = resolve_image(&image.url.clone().into(), dir);
+            lightbox::Item {
+                download: Download::of(&source),
+                source,
+                canvas: None,
+            }
+        })
+        .collect()
+}
+
 fn format(images: &[ImageRef]) -> String {
     images
         .iter()
@@ -145,6 +160,27 @@ impl BlockEditor {
         true
     }
 
+    /// Opens block `ix`'s images in the full view as a gallery, at its first image. False
+    /// when the block isn't a row of images.
+    pub(super) fn open_images(
+        &self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(images) = self
+            .doc
+            .blocks
+            .get(ix)
+            .filter(|b| b.kind == Kind::Paragraph)
+            .and_then(|b| parse(&b.text))
+        else {
+            return false;
+        };
+        lightbox::open_gallery(gallery(&images, &self.dir), 0, window, cx);
+        true
+    }
+
     /// The row of images for block `ix`.
     pub(super) fn render_images(
         &self,
@@ -163,6 +199,7 @@ impl BlockEditor {
         let share = (avail - GAP * (per_row - 1.)) / per_row - 0.5;
         let multi = images.len() > 1;
         let selected = self.is_selected(ix);
+        let items = gallery(images, &self.dir);
 
         div()
             .id(("blk-images", id))
@@ -183,7 +220,6 @@ impl BlockEditor {
                     .or(image.width)
                     .or(multi.then_some(share));
                 let bounds = self.image_bounds.clone();
-                let open = source.clone();
                 let download = Download::of(&source);
                 let group = format!("blk-img-{k}");
                 let drag = DraggedBlocks {
@@ -225,10 +261,10 @@ impl BlockEditor {
                         drag_preview(drag, cx)
                     })
                     .on_click({
-                        let download = download.clone();
+                        let items = items.clone();
                         move |_, window, cx| {
                             cx.stop_propagation();
-                            lightbox::open(open.clone(), None, download.clone(), window, cx);
+                            lightbox::open_gallery(items.clone(), i, window, cx);
                         }
                     })
                     .child(

@@ -98,13 +98,21 @@ impl BlockEditor {
         self.select(next, window, cx);
     }
 
-    /// Enter: edit the block under the head of the selection.
+    /// Enter: edit the block under the head of the selection; a sub-page opens, a diagram or
+    /// a row of images opens in the full view.
     pub(super) fn sel_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sel) = self.selection {
-            if let Some(super::model::Kind::Page(note)) =
-                self.doc.blocks.get(sel.head).map(|b| b.kind.clone())
-            {
-                cx.emit(BlockEditorEvent::OpenPage(note));
+            let Some(block) = self.doc.blocks.get(sel.head) else {
+                return;
+            };
+            if let super::model::Kind::Page(note) = &block.kind {
+                cx.emit(BlockEditorEvent::OpenPage(note.clone()));
+                return;
+            }
+            if block.kind.is_diagram() && crate::components::open_mermaid(&block.text, window, cx) {
+                return;
+            }
+            if self.open_images(sel.head, window, cx) {
                 return;
             }
             self.activate(sel.head, Caret::End, window, cx);
