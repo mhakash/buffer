@@ -215,7 +215,9 @@ impl BlockEditor {
                 .child(self.render_body(ix, theme, cx))
         }
         .rounded_md()
-        .when(selected, |d| d.bg(theme.primary.opacity(0.14)));
+        .when(selected && !self.rings_selection(ix), |d| {
+            d.bg(theme.primary.opacity(0.14))
+        });
 
         let handle_top = above
             + match kind {
@@ -252,6 +254,16 @@ impl BlockEditor {
     }
 
     /// The block's text: the textarea when active, else rendered Markdown.
+    /// Diagrams and images draw over most of their row, so a selection fill would only show
+    /// around them: they ring their own edge instead.
+    fn rings_selection(&self, ix: usize) -> bool {
+        let block = &self.doc.blocks[ix];
+        block.kind.is_diagram()
+            || (block.kind == Kind::Paragraph
+                && self.active != Some(ix)
+                && super::images::parse(&block.text).is_some())
+    }
+
     fn render_body(&self, ix: usize, theme: &Theme, cx: &Context<Self>) -> AnyElement {
         let block = &self.doc.blocks[ix];
         if block.kind == Kind::Table {
@@ -328,6 +340,21 @@ impl BlockEditor {
                     self.dir.clone(),
                     host,
                 ))
+                // A fill would only show around the opaque card: a selected diagram gets a
+                // ring on the card's edge instead (inset by the card's `my_2`).
+                .when(kind.is_diagram() && self.is_selected(ix), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(rems(0.5))
+                            .bottom(rems(0.5))
+                            .left_0()
+                            .right_0()
+                            .rounded_2xl()
+                            .border_2()
+                            .border_color(theme.primary.opacity(0.5)),
+                    )
+                })
                 .when(kind.is_diagram(), |d| {
                     d.child(self.render_diagram_actions(id, theme, cx))
                 })

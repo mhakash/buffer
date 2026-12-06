@@ -162,6 +162,7 @@ impl BlockEditor {
         let per_row = images.len().clamp(1, PER_ROW) as f32;
         let share = (avail - GAP * (per_row - 1.)) / per_row - 0.5;
         let multi = images.len() > 1;
+        let selected = self.is_selected(ix);
 
         div()
             .id(("blk-images", id))
@@ -241,6 +242,20 @@ impl BlockEditor {
                         .size_full(),
                     )
                     .child(picture)
+                    // Outside the picture, so its own edge colors can't hide the ring.
+                    .when(selected, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(-3.))
+                                .bottom(px(-3.))
+                                .left(px(-3.))
+                                .right(px(-3.))
+                                .rounded_xl()
+                                .border_2()
+                                .border_color(theme.primary),
+                        )
+                    })
                     .when_some(download, |d, download| {
                         d.child(
                             div()
