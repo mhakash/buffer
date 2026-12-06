@@ -827,12 +827,13 @@ impl NotesPage {
             .child(add)
     }
 
-    fn render_body(&self) -> AnyElement {
+    fn render_body(&self, theme: &Theme) -> AnyElement {
         if self.source {
             // XSmall = the kit's smallest editor padding (4px, no vertical); text size and a
             // -4px margin put the source where the rendered text was.
             return div()
                 .ml(px(-4.))
+                .font_family(theme.mono_font_family.clone())
                 .child(
                     Textarea::new(&self.editor)
                         .appearance(false)
@@ -1103,7 +1104,7 @@ impl Render for NotesPage {
                                             .font_weight(FontWeight::BOLD),
                                     )
                                     .child(self.render_properties(note, &theme, cx))
-                                    .child(self.render_body())
+                                    .child(self.render_body(&theme))
                                     .children(self.render_references(&content, &theme, cx))
                                     .children(file_list(
                                         "note-file",

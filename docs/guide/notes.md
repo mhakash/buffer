@@ -4,7 +4,7 @@ Standalone Markdown notes for anything that isn't a task (⌘2; ⌘⇧N creates 
 laid out like Notion. Every note is a one-line row in the sidebar's **Notes** section; the open
 note fills the content area as a document. The title is always editable (Enter jumps to the
 body). The body is a Notion-style [block editor](#block-editor); the Markdown / Rich text button
-switches to editing the raw source. Esc closes a property field, then the block being edited.
+switches to editing the raw source (monospace). Esc closes a property field, then the block being edited.
 In the file the title is the first line (`# Title`). A note left empty (no text, tags,
 properties or sub-pages) is discarded when you leave it; the trash button deletes (with
 confirmation).
