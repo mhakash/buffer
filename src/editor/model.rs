@@ -37,6 +37,11 @@ impl Kind {
             Kind::Code(_) | Kind::Divider | Kind::Table | Kind::Raw | Kind::Page(_)
         )
     }
+
+    /// A ```mermaid fence, rendered as a diagram.
+    pub fn is_diagram(&self) -> bool {
+        matches!(self, Kind::Code(lang) if lang.eq_ignore_ascii_case("mermaid"))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

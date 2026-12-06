@@ -95,7 +95,7 @@ pub(super) fn kind_label(kind: &Kind) -> &'static str {
         Kind::Bullet | Kind::Numbered => "List",
         Kind::Todo(_) => "To-do",
         Kind::Quote => "Quote",
-        Kind::Code(lang) if lang == "mermaid" => "Mermaid diagram source",
+        k if k.is_diagram() => "Mermaid diagram source",
         Kind::Code(lang) if fence_type(lang).is_some() => "Config: one key: value per line",
         Kind::Code(_) => "Code",
         Kind::Table => "Table",

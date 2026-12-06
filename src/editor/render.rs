@@ -318,6 +318,7 @@ impl BlockEditor {
             return div()
                 .flex_1()
                 .min_w_0()
+                .relative()
                 .cursor_text()
                 .text_size(px(if compact { 14. } else { 16. }))
                 .child(hosted_markdown_view(
@@ -327,6 +328,9 @@ impl BlockEditor {
                     self.dir.clone(),
                     host,
                 ))
+                .when(kind.is_diagram(), |d| {
+                    d.child(self.render_diagram_edit(id, theme, cx))
+                })
                 .into_any_element();
         }
         if block.text.trim().is_empty() {
@@ -414,6 +418,33 @@ impl BlockEditor {
                 .into_any_element(),
             _ => return None,
         })
+    }
+
+    /// "Edit" in a rendered diagram's top corner, shown on hover: a click on the diagram
+    /// itself opens the full view.
+    fn render_diagram_edit(&self, id: u64, theme: &Theme, cx: &Context<Self>) -> AnyElement {
+        h_flex()
+            .id(("blk-diagram-edit", id))
+            .absolute()
+            .top(px(10.))
+            .right(px(12.))
+            .gap_1()
+            .items_center()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+            .opacity(0.)
+            .group_hover(format!("blk-{id}"), |s| s.opacity(1.))
+            .hover(|s| s.text_color(theme.foreground))
+            .child(Icon::new(IconName::Pencil).xsmall())
+            .child("Edit")
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                if let Some(ix) = this.index_of(id) {
+                    this.activate(ix, super::Caret::End, window, cx);
+                }
+            }))
+            .into_any_element()
     }
 
     /// Lets controls in custom block `id`'s output write their values into its fence.

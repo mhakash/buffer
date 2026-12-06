@@ -43,8 +43,11 @@ impl BlockEditor {
         };
         // A single custom block gets "Edit config" and "Refresh": its output can be long, and
         // the meta line under it far away.
-        let custom = range.len() == 1
-            && matches!(&self.doc.blocks[range.start].kind, Kind::Code(lang) if fence_type(lang).is_some());
+        let single = (range.len() == 1).then(|| &self.doc.blocks[range.start].kind);
+        let custom =
+            single.is_some_and(|k| matches!(k, Kind::Code(lang) if fence_type(lang).is_some()));
+        // A diagram shows no source to click into.
+        let diagram = single.is_some_and(Kind::is_diagram);
         // A right-click on a table cell adds row and column edits.
         let cell = cell.filter(|_| range.len() == 1);
         let images = self.image_menu(&range);
@@ -52,7 +55,7 @@ impl BlockEditor {
         let ids: Vec<u64> = self.doc.blocks[range].iter().map(|b| b.id).collect();
         let this = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            build(menu, this, ids, custom, cell, images, window, cx)
+            build(menu, this, ids, (custom, diagram), cell, images, window, cx)
         });
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
             this.block_menu = None;
@@ -90,7 +93,7 @@ fn build(
     menu: PopupMenu,
     this: WeakEntity<BlockEditor>,
     ids: Vec<u64>,
-    custom: bool,
+    (custom, diagram): (bool, bool),
     cell: Option<(usize, usize)>,
     (join, split): (bool, bool),
     window: &mut Window,
@@ -135,6 +138,13 @@ fn build(
                     blocks::refresh(&ty, &config, cx);
                 }
             },
+        ))
+        .separator()
+    } else if diagram {
+        menu.item(item(
+            "Edit diagram",
+            IconName::Pencil,
+            |editor, range, window, cx| editor.activate(range.start, Caret::End, window, cx),
         ))
         .separator()
     } else {
