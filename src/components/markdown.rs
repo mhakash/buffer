@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{Pixels, Point};
 
 use super::block_controls::{BlockHost, ControlCtx, ControlsPlugin, shown_output};
+use super::download::Download;
 use super::lightbox;
 use crate::blocks::{self, model::Config};
 
@@ -518,11 +519,53 @@ fn open_diagram(diagram: &Rendered, window: &mut Window, cx: &mut App) {
     } else {
         diagram.image.clone()
     };
+    let surface = diagram_surface(cx.theme());
     let canvas = lightbox::Canvas {
         size: diagram.size,
-        surface: diagram_surface(cx.theme()),
+        surface,
     };
-    lightbox::open(ImageSource::Image(image), Some(canvas), window, cx);
+    let download = Download::svg(framed_svg(diagram, surface), DIAGRAM_NAME);
+    lightbox::open(
+        ImageSource::Image(image),
+        Some(canvas),
+        Some(download),
+        window,
+        cx,
+    );
+}
+
+/// The name a downloaded diagram is offered under.
+const DIAGRAM_NAME: &str = "diagram";
+
+/// Space around a downloaded diagram, on its card surface.
+const EXPORT_PAD: f32 = 24.;
+
+/// The diagram drawn from `source` (in the current theme) as a file to save; `None` when it
+/// doesn't parse.
+pub fn diagram_download(source: &str, cx: &App) -> Option<Download> {
+    let diagram = render_diagram(source, cx.theme(), cx.text_system().clone()).ok()?;
+    Some(Download::svg(
+        framed_svg(&diagram, diagram_surface(cx.theme())),
+        DIAGRAM_NAME,
+    ))
+}
+
+/// A standalone SVG of the diagram on its card surface: its own canvas is transparent and
+/// its text is the theme's foreground, which could vanish on a viewer's background.
+fn framed_svg(diagram: &Rendered, surface: Hsla) -> String {
+    let (w, h) = diagram.size;
+    let (outer_w, outer_h) = (w + 2. * EXPORT_PAD, h + 2. * EXPORT_PAD);
+    let root_end = diagram.svg.find('>').unwrap_or(0);
+    let (root, body) = diagram.svg.split_at(root_end);
+    let mut root = root.to_string();
+    set_attr(&mut root, "x", &EXPORT_PAD.to_string());
+    set_attr(&mut root, "y", &EXPORT_PAD.to_string());
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{outer_w}\" height=\"{outer_h}\" \
+         viewBox=\"0 0 {outer_w} {outer_h}\"><rect width=\"{outer_w}\" height=\"{outer_h}\" \
+         fill=\"{}\"/>{root}{body}</svg>",
+        hex(surface)
+    )
 }
 
 impl MarkdownPlugin for MermaidPlugin {
@@ -694,7 +737,7 @@ impl MarkdownPlugin for ImagePlugin {
                     .cursor(CursorStyle::PointingHand)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
-                        lightbox::open(source.clone(), None, window, cx);
+                        lightbox::open(source.clone(), None, Download::of(&source), window, cx);
                     })
             }))
     }
@@ -1102,6 +1145,37 @@ impl MarkdownPlugin for FrontmatterPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_the_diagram_on_its_surface() {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"m\" width=\"40\" height=\"20\" \
+                   viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\" fill=\"#ff0000\"/></svg>";
+        let diagram = Rendered {
+            svg: svg.into(),
+            image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec())),
+            size: (40., 20.),
+        };
+        let surface = Hsla::from(Rgba {
+            r: 0.,
+            g: 0.,
+            b: 1.,
+            a: 1.,
+        });
+        let framed = framed_svg(&diagram, surface);
+        let renderer = gpui_kit::SvgRenderer::new(Arc::new(super::super::Assets));
+        let png = super::super::download::encode(
+            framed.as_bytes(),
+            super::super::download::DownloadFormat::Png,
+            &renderer,
+        )
+        .unwrap();
+        let image = image::load_from_memory(&png).unwrap().to_rgb8();
+        let pad = EXPORT_PAD as u32 * 2;
+        assert_eq!(image.dimensions(), (80 + 2 * pad, 40 + 2 * pad));
+        assert_eq!(image.get_pixel(2, 2).0, [0, 0, 255]);
+        let (w, h) = image.dimensions();
+        assert_eq!(image.get_pixel(w / 2, h / 2).0, [255, 0, 0]);
+    }
 
     #[test]
     fn rounds_only_boxes_without_a_radius() {

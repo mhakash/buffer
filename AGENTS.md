@@ -60,6 +60,7 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Element IDs | tuple form `("prefix", u64)`; keep prefixes unique per view |
 | Mermaid look | `merman` (Mermaid.js port, as in Zed); config from the app theme in `diagram_config`, one brand color per node in `accent_nodes`, root size + rounded boxes in `polish_svg`; labels measured with GPUI's text system in `DIAGRAM_FONT` (usvg can't see the system font). usvg rejects a duplicate attribute and then draws nothing: check a blank diagram with resvg 0.49 (what gpui-pre 0.3.15 links) |
 | Box with `w_full` + `max_w` + `aspect_ratio` is far too tall | Taffy takes height from the unclamped width; also set `max_h` (see Mermaid in `components/markdown.rs`) |
+| SVG → bitmap file drawn with the on-screen fonts | `cx.svg_renderer()` `parse_svg` + `render_parsed`: pixels are straight-alpha **BGRA**, and a `ScaleFactor` is multiplied by `SMOOTH_SVG_SCALE_FACTOR` (2); see `components/download.rs` |
 | SVG `img` shown larger than natural size is blurry (rasterized at natural × 2) | re-emit the SVG with scaled `width`/`height` (`scale_svg`) |
 | Synthetic Esc (CGEvent) ignored in UI checks | macOS routes Esc through the input context; set the event's unicode string to `\u{1b}` |
 | Enter in a single-line `Input` inside a kit dialog closes the dialog (the input propagates `Enter` → `Confirm`) | `.on_action(\|_: &Enter, …\|)` on a wrapper and don't propagate (see `components/file_editor.rs`) |

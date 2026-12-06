@@ -6,6 +6,7 @@ mod block_controls;
 mod card;
 mod chip;
 pub mod confirm;
+mod download;
 mod drag_scroll;
 pub mod file_editor;
 mod file_list;
@@ -19,11 +20,12 @@ pub use assets::Assets;
 pub use block_controls::{BlockHost, preview_controls};
 pub use card::card;
 pub use chip::{category_tag, chip, icon_button};
+pub use download::Download;
 pub use drag_scroll::DragScroll;
 pub use file_list::file_list;
 pub use markdown::{
-    document_style, hosted_markdown_view, markdown_style, markdown_view, open_link, output_view,
-    resolve_image, take_claimed_click,
+    diagram_download, document_style, hosted_markdown_view, markdown_style, markdown_view,
+    open_link, output_view, resolve_image, take_claimed_click,
 };
 pub use outline::Outline;
 pub use property::property_row;

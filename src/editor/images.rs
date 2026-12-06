@@ -4,10 +4,11 @@
 //! resizes it, clicking opens it full-window, dragging one over another puts them side by side. ⌘V with an image on the clipboard saves it into
 //! the note's files folder and links it, like any uploaded file.
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
-    ClipboardEntry, Context, CursorStyle, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ObjectFit, StyledImage, Window, canvas, div, img, prelude::*, px,
+    ClickEvent, ClipboardEntry, Context, CursorStyle, Hsla, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ObjectFit, StyledImage, Window, assets::IconName, canvas, div, img, prelude::*,
+    px,
 };
 
 use super::{
@@ -16,7 +17,10 @@ use super::{
     files::Place,
     model::Kind,
 };
-use crate::{components::lightbox, components::resolve_image, files};
+use crate::{
+    components::{Download, lightbox, resolve_image},
+    files,
+};
 
 const MIN_WIDTH: f32 = 60.;
 const GAP: f32 = 8.;
@@ -179,6 +183,7 @@ impl BlockEditor {
                     .or(multi.then_some(share));
                 let bounds = self.image_bounds.clone();
                 let open = source.clone();
+                let download = Download::of(&source);
                 let group = format!("blk-img-{k}");
                 let drag = DraggedBlocks {
                     editor: cx.entity_id(),
@@ -218,9 +223,12 @@ impl BlockEditor {
                     .on_drag(drag, |drag: &DraggedBlocks, _, _, cx| {
                         drag_preview(drag, cx)
                     })
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        lightbox::open(open.clone(), None, window, cx);
+                    .on_click({
+                        let download = download.clone();
+                        move |_, window, cx| {
+                            cx.stop_propagation();
+                            lightbox::open(open.clone(), None, download.clone(), window, cx);
+                        }
                     })
                     .child(
                         canvas(
@@ -233,6 +241,36 @@ impl BlockEditor {
                         .size_full(),
                     )
                     .child(picture)
+                    .when_some(download, |d, download| {
+                        d.child(
+                            div()
+                                .id(("blk-img-download", k))
+                                .absolute()
+                                .top(px(8.))
+                                .right(px(16.))
+                                .p_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.background.opacity(0.85))
+                                .text_color(theme.muted_foreground)
+                                .hover(|s| s.text_color(theme.foreground))
+                                .opacity(0.)
+                                .group_hover(group.clone(), |s| s.opacity(1.))
+                                .child(Icon::new(IconName::Download).xsmall())
+                                .on_click(cx.listener(
+                                    move |this, event: &ClickEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_download_menu(
+                                            download.clone(),
+                                            event.position(),
+                                            window,
+                                            cx,
+                                        );
+                                    },
+                                )),
+                        )
+                    })
                     .when(lands(i), |d| d.child(line(true)))
                     .when(lands(i + 1) && i + 1 == images.len(), |d| {
                         d.child(line(false))

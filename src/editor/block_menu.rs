@@ -19,6 +19,7 @@ use crate::blocks::{
     self,
     model::{fence_type, parse_config},
 };
+use crate::components::{Download, diagram_download, resolve_image};
 
 pub(super) struct BlockMenu {
     menu: Entity<PopupMenu>,
@@ -27,6 +28,18 @@ pub(super) struct BlockMenu {
 }
 
 type RangeOp = fn(&mut BlockEditor, Range<usize>, &mut Window, &mut Context<BlockEditor>);
+
+/// Items for a menu on one block of a kind that needs them.
+enum Single {
+    /// "Edit config" and "Refresh": a custom block's output can be long, and the meta line
+    /// under it far away.
+    Custom,
+    /// "Edit diagram" (it shows no source to click into) and "Download as" (if it parses).
+    Diagram(Option<Download>),
+    /// "Download as", for a row of one image.
+    Image(Download),
+    None,
+}
 
 impl BlockEditor {
     pub(super) fn open_block_menu(
@@ -41,13 +54,19 @@ impl BlockEditor {
             Some(sel) if sel.contains(ix) => sel.range(),
             _ => ix..ix + 1,
         };
-        // A single custom block gets "Edit config" and "Refresh": its output can be long, and
-        // the meta line under it far away.
-        let single = (range.len() == 1).then(|| &self.doc.blocks[range.start].kind);
-        let custom =
-            single.is_some_and(|k| matches!(k, Kind::Code(lang) if fence_type(lang).is_some()));
-        // A diagram shows no source to click into.
-        let diagram = single.is_some_and(Kind::is_diagram);
+        let single = match &self.doc.blocks[range.start] {
+            _ if range.len() != 1 => Single::None,
+            b if b.kind.is_diagram() => Single::Diagram(diagram_download(&b.text, cx)),
+            b if matches!(&b.kind, Kind::Code(lang) if fence_type(lang).is_some()) => {
+                Single::Custom
+            }
+            b if b.kind == Kind::Paragraph => match super::images::parse(&b.text).as_deref() {
+                Some([image]) => Download::of(&resolve_image(&image.url.clone().into(), &self.dir))
+                    .map_or(Single::None, Single::Image),
+                _ => Single::None,
+            },
+            _ => Single::None,
+        };
         // A right-click on a table cell adds row and column edits.
         let cell = cell.filter(|_| range.len() == 1);
         let images = self.image_menu(&range);
@@ -55,8 +74,32 @@ impl BlockEditor {
         let ids: Vec<u64> = self.doc.blocks[range].iter().map(|b| b.id).collect();
         let this = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            build(menu, this, ids, (custom, diagram), cell, images, window, cx)
+            build(menu, this, ids, &single, cell, images, window, cx)
         });
+        self.show_menu(menu, position, window, cx);
+    }
+
+    /// The formats `download` saves as, from an image's or diagram's hover "Download".
+    pub(super) fn open_download_menu(
+        &mut self,
+        download: Download,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            download_items(menu, &download).min_w(px(120.))
+        });
+        self.show_menu(menu, position, window, cx);
+    }
+
+    fn show_menu(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
             this.block_menu = None;
             if this.selection.is_some() {
@@ -93,7 +136,7 @@ fn build(
     menu: PopupMenu,
     this: WeakEntity<BlockEditor>,
     ids: Vec<u64>,
-    (custom, diagram): (bool, bool),
+    single: &Single,
     cell: Option<(usize, usize)>,
     (join, split): (bool, bool),
     window: &mut Window,
@@ -116,39 +159,56 @@ fn build(
             .icon(Icon::new(icon))
             .on_click(act(op))
     };
-    let menu = if custom {
-        menu.item(item(
-            "Edit config",
-            IconName::Pencil,
-            |editor, range, window, cx| editor.activate(range.start, Caret::End, window, cx),
-        ))
-        .item(item(
-            "Refresh",
-            IconName::RefreshCw,
-            |editor, range, _, cx| {
-                let block = &editor.doc.blocks[range.start];
-                let Kind::Code(lang) = &block.kind else {
-                    return;
-                };
-                let config = parse_config(&block.text);
-                if let Some(ty) = fence_type(lang)
-                    .and_then(|name| blocks::find(name, cx))
-                    .cloned()
-                {
-                    blocks::refresh(&ty, &config, cx);
-                }
-            },
-        ))
-        .separator()
-    } else if diagram {
-        menu.item(item(
-            "Edit diagram",
-            IconName::Pencil,
-            |editor, range, window, cx| editor.activate(range.start, Caret::End, window, cx),
-        ))
-        .separator()
-    } else {
-        menu
+    let download_as =
+        |menu: PopupMenu, download: &Download, window: &mut Window, cx: &mut Context<PopupMenu>| {
+            let download = download.clone();
+            menu.submenu_with_icon(
+                Some(Icon::new(IconName::Download)),
+                "Download as",
+                window,
+                cx,
+                move |menu, _, _| download_items(menu, &download),
+            )
+        };
+    let menu = match single {
+        Single::Custom => menu
+            .item(item(
+                "Edit config",
+                IconName::Pencil,
+                |editor, range, window, cx| editor.activate(range.start, Caret::End, window, cx),
+            ))
+            .item(item(
+                "Refresh",
+                IconName::RefreshCw,
+                |editor, range, _, cx| {
+                    let block = &editor.doc.blocks[range.start];
+                    let Kind::Code(lang) = &block.kind else {
+                        return;
+                    };
+                    let config = parse_config(&block.text);
+                    if let Some(ty) = fence_type(lang)
+                        .and_then(|name| blocks::find(name, cx))
+                        .cloned()
+                    {
+                        blocks::refresh(&ty, &config, cx);
+                    }
+                },
+            ))
+            .separator(),
+        Single::Diagram(download) => {
+            let menu = menu.item(item(
+                "Edit diagram",
+                IconName::Pencil,
+                |editor, range, window, cx| editor.activate(range.start, Caret::End, window, cx),
+            ));
+            match download {
+                Some(download) => download_as(menu, download, window, cx),
+                None => menu,
+            }
+            .separator()
+        }
+        Single::Image(download) => download_as(menu, download, window, cx).separator(),
+        Single::None => menu,
     };
     let menu = match cell {
         Some((row, col)) => {
@@ -231,4 +291,14 @@ fn build(
     // Undoable with ⌘Z, like deleting text, so no confirmation.
     .item(item("Delete", IconName::Trash, BlockEditor::delete_range))
     .min_w(px(200.))
+}
+
+/// One item per file type `download` saves as.
+fn download_items(menu: PopupMenu, download: &Download) -> PopupMenu {
+    download.formats().iter().fold(menu, |menu, &format| {
+        let download = download.clone();
+        menu.item(
+            PopupMenuItem::new(format.label()).on_click(move |_, _, cx| download.save(format, cx)),
+        )
+    })
 }

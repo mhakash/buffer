@@ -23,8 +23,8 @@ use super::{
 };
 use crate::blocks::{self, model::ParamKind};
 use crate::components::{
-    BlockHost, document_style, hosted_markdown_view, markdown_style, markdown_view,
-    take_claimed_click,
+    BlockHost, diagram_download, document_style, hosted_markdown_view, markdown_style,
+    markdown_view, take_claimed_click,
 };
 
 const INDENT: f32 = 24.;
@@ -329,7 +329,7 @@ impl BlockEditor {
                     host,
                 ))
                 .when(kind.is_diagram(), |d| {
-                    d.child(self.render_diagram_edit(id, theme, cx))
+                    d.child(self.render_diagram_actions(id, theme, cx))
                 })
                 .into_any_element();
         }
@@ -420,30 +420,49 @@ impl BlockEditor {
         })
     }
 
-    /// "Edit" in a rendered diagram's top corner, shown on hover: a click on the diagram
-    /// itself opens the full view.
-    fn render_diagram_edit(&self, id: u64, theme: &Theme, cx: &Context<Self>) -> AnyElement {
+    /// "Download" and "Edit" in a rendered diagram's top corner, shown on hover: a click on
+    /// the diagram itself opens the full view.
+    fn render_diagram_actions(&self, id: u64, theme: &Theme, cx: &Context<Self>) -> AnyElement {
+        let action = |name: &'static str, icon: IconName, label: &'static str| {
+            h_flex()
+                .id((name, id))
+                .gap_1()
+                .items_center()
+                .cursor_pointer()
+                .hover(|s| s.text_color(theme.foreground))
+                .child(Icon::new(icon).xsmall())
+                .child(label)
+        };
         h_flex()
-            .id(("blk-diagram-edit", id))
             .absolute()
             .top(px(10.))
             .right(px(12.))
-            .gap_1()
-            .items_center()
+            .gap_3()
             .text_xs()
             .text_color(theme.muted_foreground)
-            .cursor_pointer()
             .opacity(0.)
             .group_hover(format!("blk-{id}"), |s| s.opacity(1.))
-            .hover(|s| s.text_color(theme.foreground))
-            .child(Icon::new(IconName::Pencil).xsmall())
-            .child("Edit")
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                if let Some(ix) = this.index_of(id) {
-                    this.activate(ix, super::Caret::End, window, cx);
-                }
-            }))
+            .child(
+                action("blk-diagram-download", IconName::Download, "Download").on_click(
+                    cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        let Some(ix) = this.index_of(id) else { return };
+                        if let Some(download) = diagram_download(&this.doc.blocks[ix].text, cx) {
+                            this.open_download_menu(download, event.position(), window, cx);
+                        }
+                    }),
+                ),
+            )
+            .child(
+                action("blk-diagram-edit", IconName::Pencil, "Edit").on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        if let Some(ix) = this.index_of(id) {
+                            this.activate(ix, super::Caret::End, window, cx);
+                        }
+                    },
+                )),
+            )
             .into_any_element()
     }
 

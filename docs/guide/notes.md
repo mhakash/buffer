@@ -107,6 +107,8 @@ Task notes and notes render the same Markdown, plus:
 | `![](https://…)` | Remote image (fetched by the app) |
 | `![](file.png)`, `~/…`, `/abs/…`, `file://…` | Local image; relative paths resolve against the note's folder (`notes/` or `tasks/<id>/`) |
 
-Click a diagram, or an image on its own line, to open it full-window; click or Esc closes. To edit a diagram's source, use **Edit** in its top corner (on hover) or **Edit diagram** in the block's ⋮⋮ menu.
+Click a diagram, or an image on its own line, to open it full-window; click or Esc closes. A diagram's top corner (on hover) has **Edit** (its source).
+
+Images and diagrams download from the full view (⤓ next to ✕), from their hover ⤓ (**Download** on a diagram), or from **Download as** in the block's ⋮⋮ menu (a row of one image, or a diagram). Pick PNG, JPG or WebP — plus SVG when the image is one (an `.svg` file or a diagram) — then where to save. A bitmap kept in its own format is saved as is; SVGs become bitmaps at 2×, and transparency turns white in a JPG. Diagrams are drawn in the current theme on their card background. The full view's copy button (⧉, a ✓ once done) puts the image on the clipboard as a PNG.
 
 **Pasting images**: ⌘V with an image on the clipboard (screenshot, copied picture) saves it into the note's files folder and embeds it. Images in one paragraph (`![a](<x.png>) ![b](<y.png>)`, which is what several uploaded or dropped images become) sit side by side, up to three per line. To put images side by side, drag one over another: a line shows the left or right side of the image it will land beside. Dragging an image out of a row to between blocks gives it its own line. The ⋮⋮ menu does the same: *Images side by side* (joins it with the image line above; with several image lines selected, joins them all) and *One image per line*. Drag an image's right edge to resize it; the width is kept in the name, `![name|300](<x.png>)`.
