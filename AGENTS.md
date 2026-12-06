@@ -18,7 +18,7 @@ Done = `cargo fmt` + `cargo build` with **zero warnings** + `cargo test` green. 
 
 ## Delivering a feature
 
-1. Bump `version` in `Cargo.toml` (minor = a new capability worth a README feature line; patch = fixes and small tweaks/polish to an existing feature, even if committed as `feat:`) — shown under the Settings title + Info.plist; the user checks it to confirm an update.
+1. Bump `version` in `Cargo.toml` (minor = a new capability worth a README feature line; patch = fixes and small tweaks/polish to an existing feature, even if committed as `feat:`) — shown at the bottom of the Settings nav + Info.plist; the user checks it to confirm an update.
 2. Update the docs if user-visible behaviour, shortcuts, data format or build steps changed: where each goes → [docs/README.md](docs/README.md) "Where a change goes". README stays a short overview (features list only).
 3. `make install` only when the user wants the installed app updated (it quits and relaunches their running app).
 4. Commit only after the user confirms; on `main`, conventional style (`feat:`, `fix:`, `chore:`, `docs:`). Repo is local-only (no remote).

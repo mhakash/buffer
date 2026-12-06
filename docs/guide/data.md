@@ -4,8 +4,9 @@
 
 A workspace is a root folder holding all content (tasks, notes, focus history, images). Switch
 with the workspace name at the top of the sidebar (click → pick one, **New workspace…**, **Open
-folder…**) or in Settings → Workspaces (click a row to switch; edit the active one's name in
-place; hover a row to reveal it in Finder or remove it from the list — its files stay on disk).
+folder…**) or in Settings → Workspaces (click a row to switch; hover a row to reveal it in
+Finder or remove it from the list — its files stay on disk). Rename the active one in Settings →
+General.
 Switching reloads every page; a running focus timer is dropped.
 
 | Location | Contents |
@@ -24,7 +25,7 @@ App-level `settings.json` = theme, ambient motion on/off, detail-panel width, si
 
 ## Files in a workspace root
 
-Settings → Data → Show in Finder opens the active one.
+Settings → General → **Show in Finder** opens the active one.
 
 | File | Contents |
 |---|---|

@@ -18,7 +18,9 @@ Editor keys: [Notes → Block editor](notes.md#block-editor).
 
 ## Appearance
 
-Settings → Appearance switches light and dark. **Ambient motion** turns off the drifting glow
+Settings (⌘, or the sidebar's **Settings**) opens as a window-sized panel over the page, with
+its sections listed on the left; Esc, ✕ or a click outside closes it. Settings → Preferences
+switches light and dark. **Ambient motion** turns off the drifting glow
 and pulsing indicators (saves battery); they also pause while the window is in the background.
 macOS "Reduce motion" is honoured by every animation.
 

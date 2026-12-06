@@ -3,7 +3,6 @@
 mod assets;
 pub mod aurora;
 mod block_controls;
-mod card;
 mod chip;
 pub mod confirm;
 mod diagram;
@@ -19,7 +18,6 @@ mod property;
 
 pub use assets::Assets;
 pub use block_controls::{BlockHost, preview_controls};
-pub use card::card;
 pub use chip::{category_tag, chip, icon_button};
 pub use diagram::{diagram_download, open_mermaid};
 pub use download::Download;

@@ -12,14 +12,14 @@ pub use blocks::BlocksPage;
 pub use focus::FocusPage;
 pub use note_tree::{NoteTree, ROW_H as TREE_ROW_H, TreeEvent};
 pub use notes::{NoteSelected, NotesPage};
-pub use settings::SettingsPage;
+pub use settings::{CloseSettings, Section as SettingsSection, SettingsPage};
 pub use task_detail::{
     DetailEvent, OpenTask, PANEL_DEFAULT_W, PANEL_MIN_W, ResizeGhost, ResizePanel, TaskDetail,
 };
 pub use tasks::TasksPage;
 
 /// Every top-level page. Add a variant here (and to `MAIN` or `FOOTER`) to add a page;
-/// Notes is reached through the note tree.
+/// Notes is reached through the note tree. Settings is a modal, not a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Page {
@@ -27,14 +27,13 @@ pub enum Page {
     Notes,
     Blocks,
     Focus,
-    Settings,
 }
 
 impl Page {
     /// Main pages, at the top of the sidebar.
     pub const MAIN: [Page; 2] = [Page::Tasks, Page::Blocks];
     /// Secondary pages, at the bottom of the sidebar.
-    pub const FOOTER: [Page; 2] = [Page::Focus, Page::Settings];
+    pub const FOOTER: [Page; 1] = [Page::Focus];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -42,7 +41,6 @@ impl Page {
             Page::Focus => "Focus",
             Page::Notes => "Notes",
             Page::Blocks => "Blocks",
-            Page::Settings => "Settings",
         }
     }
 
@@ -52,7 +50,6 @@ impl Page {
             Page::Focus => IconName::Timer,
             Page::Notes => IconName::StickyNote,
             Page::Blocks => IconName::Blocks,
-            Page::Settings => IconName::Settings,
         }
     }
 
@@ -72,7 +69,6 @@ impl Page {
             Page::Notes => "⌘2",
             Page::Blocks => "⌘3",
             Page::Focus => "⌘4",
-            Page::Settings => "⌘,",
         }
     }
 }

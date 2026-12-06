@@ -10,9 +10,10 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnimationExt, AnyView, Context, DragMoveEvent, Entity, FocusHandle, FontWeight, MouseButton,
-    NavigationDirection, SharedString, SpringAnimation, SpringConfig, StyleRefinement,
-    Subscription, Task, Window, assets::IconName, div, prelude::*, px,
+    Animation, AnimationExt, AnyView, Context, DragMoveEvent, Entity, FocusHandle, FontWeight,
+    KeyDownEvent, MouseButton, NavigationDirection, SharedString, SpringAnimation, SpringConfig,
+    StyleRefinement, Subscription, Task, Window, assets::IconName, div, ease_out_quint, prelude::*,
+    px,
 };
 
 use crate::{
@@ -25,9 +26,9 @@ use crate::{
     history::History,
     notes::{NoteId, NoteStore},
     pages::{
-        BlocksPage, DetailEvent, FocusPage, NoteSelected, NoteTree, NotesPage, OpenTask,
-        PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SettingsPage, TaskDetail, TasksPage,
-        TreeEvent,
+        BlocksPage, CloseSettings, DetailEvent, FocusPage, NoteSelected, NoteTree, NotesPage,
+        OpenTask, PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SettingsPage, SettingsSection,
+        TaskDetail, TasksPage, TreeEvent,
     },
     prefs, session,
     tasks::TaskStore,
@@ -47,6 +48,10 @@ const MIN_CONTENT_W: f32 = 480.;
 const EDGE: f32 = 12.;
 /// Critically damped (no overshoot), ~250 ms: the dim behind dialogs fades in and out.
 const SCRIM_SPRING: SpringConfig = SpringConfig::new(300., 34.6, 1.);
+/// Settings modal size bounds and the window margin it keeps.
+const SETTINGS_MAX_W: f32 = 1040.;
+const SETTINGS_MAX_H: f32 = 760.;
+const SETTINGS_MARGIN: f32 = 48.;
 
 pub struct Workspace {
     focus_handle: FocusHandle,
@@ -59,6 +64,8 @@ pub struct Workspace {
     tree: Entity<NoteTree>,
     blocks: Entity<BlocksPage>,
     settings: Entity<SettingsPage>,
+    /// Settings shows as a modal over the page.
+    settings_open: bool,
     detail: Entity<TaskDetail>,
     /// Root of the workspace the stores were loaded from.
     root: PathBuf,
@@ -151,6 +158,11 @@ impl Content {
                 }
                 DetailEvent::Layout => cx.notify(),
             }),
+            cx.subscribe_in(
+                &settings,
+                window,
+                |this, _, _: &CloseSettings, window, cx| this.close_settings(window, cx),
+            ),
         ];
         Self {
             store,
@@ -242,6 +254,7 @@ impl Workspace {
             tree: content.tree,
             blocks: content.blocks,
             settings: content.settings,
+            settings_open: false,
             detail: content.detail,
             _clock: clock,
             _session: session,
@@ -270,9 +283,14 @@ impl Workspace {
 
     /// The active workspace changed: drop every store and page and load them from the new root.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Switching from Settings keeps it open on the same section.
+        let settings = self.settings_open.then(|| self.settings.read(cx).section());
         let content = Content::load(window, cx);
         self.set_content(content);
         self.restore(self.active, window, cx);
+        if let Some(section) = settings {
+            self.open_settings(Some(section), window, cx);
+        }
     }
 
     /// What this workspace shows now, for the session.
@@ -436,7 +454,31 @@ impl Workspace {
         cx.notify();
     }
 
+    fn open_settings(
+        &mut self,
+        section: Option<SettingsSection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_open = true;
+        if let Some(section) = section {
+            self.settings.update(cx, |s, cx| s.show(section, cx));
+        }
+        // Off the page underneath, so typing doesn't land in it.
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open {
+            self.settings_open = false;
+            self.focus_page(window, cx);
+            cx.notify();
+        }
+    }
+
     fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_open = false;
         self.active = page;
         self.tree
             .update(cx, |t, cx| t.set_active(page == Page::Notes, cx));
@@ -447,21 +489,27 @@ impl Workspace {
                 d.close(cx);
             });
         }
-        match page {
+        if page == Page::Notes {
+            self.notes
+                .update(cx, |notes, cx| notes.refresh_references(cx));
+        }
+        self.focus_page(window, cx);
+        self.track(cx);
+        cx.notify();
+    }
+
+    /// Focuses the active page's main input (or the workspace, so actions keep dispatching).
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.active {
             Page::Tasks => self
                 .tasks
                 .update(cx, |tasks, cx| tasks.focus_composer(window, cx)),
-            Page::Notes => self.notes.update(cx, |notes, cx| {
-                notes.refresh_references(cx);
-                notes.focus(window, cx)
-            }),
+            Page::Notes => self.notes.update(cx, |notes, cx| notes.focus(window, cx)),
             Page::Blocks => self
                 .blocks
                 .update(cx, |blocks, cx| blocks.focus(window, cx)),
-            Page::Focus | Page::Settings => self.focus_handle.focus(window, cx),
+            Page::Focus => self.focus_handle.focus(window, cx),
         }
-        self.track(cx);
-        cx.notify();
     }
 
     fn active_view(&self) -> AnyView {
@@ -470,7 +518,6 @@ impl Workspace {
             Page::Focus => self.focus.clone().into(),
             Page::Notes => self.notes.clone().into(),
             Page::Blocks => self.blocks.clone().into(),
-            Page::Settings => self.settings.clone().into(),
         }
     }
 
@@ -646,52 +693,16 @@ impl Workspace {
             }
             _ => None,
         };
-        let group = SharedString::from(format!("nav-{}", page.label()));
-        let shortcut = suffix.is_none().then(|| {
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .opacity(0.)
-                .group_hover(group.clone(), |s| s.opacity(1.))
-                .child(page.shortcut())
-        });
-        h_flex()
-            .id(group.clone())
-            .group(group)
-            .h(px(ROW_H))
-            .flex_none()
-            .gap_2()
-            .px_1p5()
-            .rounded_md()
-            .cursor_pointer()
-            .text_sm()
-            .when(!active, |this| {
-                this.text_color(theme.sidebar_foreground)
-                    .hover(|s| s.bg(theme.secondary))
-            })
-            .when(active, |this| {
-                this.bg(theme.secondary_active)
-                    .text_color(theme.foreground)
-                    .font_weight(FontWeight::MEDIUM)
-            })
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::new(page.icon()).small().text_color(if active {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground
-                    })),
-            )
-            .child(div().flex_1().child(page.label()))
-            .children(suffix)
-            .children(shortcut)
-            .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
-            .into_any_element()
+        nav_row(
+            page.label(),
+            page.icon(),
+            page.shortcut(),
+            active,
+            suffix,
+            theme,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
+        .into_any_element()
     }
 
     fn render_sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -704,6 +715,18 @@ impl Workspace {
         for page in Page::FOOTER {
             footer.push(self.render_nav_item(page, theme, ambient, cx));
         }
+        footer.push(
+            nav_row(
+                "Settings",
+                IconName::Settings,
+                "⌘,",
+                self.settings_open,
+                None,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_settings(None, window, cx)))
+            .into_any_element(),
+        );
 
         v_flex()
             .relative()
@@ -750,6 +773,61 @@ impl Workspace {
                     .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| ResizeGhost)),
             )
     }
+}
+
+/// A sidebar row: icon, label, then `suffix` or (on hover) the shortcut.
+fn nav_row(
+    label: &'static str,
+    icon: IconName,
+    shortcut: &'static str,
+    active: bool,
+    suffix: Option<gpui_kit::AnyElement>,
+    theme: &Theme,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let group = SharedString::from(format!("nav-{label}"));
+    let shortcut = suffix.is_none().then(|| {
+        div()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .child(shortcut)
+    });
+    h_flex()
+        .id(group.clone())
+        .group(group)
+        .h(px(ROW_H))
+        .flex_none()
+        .gap_2()
+        .px_1p5()
+        .rounded_md()
+        .cursor_pointer()
+        .text_sm()
+        .when(!active, |this| {
+            this.text_color(theme.sidebar_foreground)
+                .hover(|s| s.bg(theme.secondary))
+        })
+        .when(active, |this| {
+            this.bg(theme.secondary_active)
+                .text_color(theme.foreground)
+                .font_weight(FontWeight::MEDIUM)
+        })
+        .child(
+            div()
+                .flex_none()
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(icon).small().text_color(if active {
+                    theme.primary
+                } else {
+                    theme.muted_foreground
+                })),
+        )
+        .child(div().flex_1().child(label))
+        .children(suffix)
+        .children(shortcut)
 }
 
 /// Drag payload of the sidebar's resize edge; `Workspace` tracks the move.
@@ -858,6 +936,12 @@ impl Render for Workspace {
             .id("workspace")
             .track_focus(&self.focus_handle)
             .capture_key_down(lightbox::capture_key)
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.settings_open && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.close_settings(window, cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &ShowTasks, window, cx| {
                     this.navigate(Page::Tasks, window, cx)
@@ -893,10 +977,14 @@ impl Render for Workspace {
                     .update(cx, |notes, cx| notes.create(None, window, cx));
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| {
-                this.navigate(Page::Settings, window, cx)
+                if this.settings_open {
+                    this.close_settings(window, cx)
+                } else {
+                    this.open_settings(None, window, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &NewWorkspace, window, cx| {
-                this.navigate(Page::Settings, window, cx);
+                this.open_settings(Some(SettingsSection::Workspaces), window, cx);
                 this.settings
                     .update(cx, |s, cx| s.focus_new_workspace(window, cx));
             }))
@@ -1029,7 +1117,66 @@ impl Render for Workspace {
                             }),
                     ),
             )
+            .when(self.settings_open, |this| {
+                this.child(self.render_settings(window, &theme, cx))
+            })
             .children(lightbox::render(window, cx))
+    }
+}
+
+impl Workspace {
+    /// Settings as a modal over everything (title bar and sidebar included); a click on the dim
+    /// area around it closes it.
+    fn render_settings(
+        &self,
+        window: &Window,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let width = (f32::from(viewport.width) - 2. * SETTINGS_MARGIN).min(SETTINGS_MAX_W);
+        let height = (f32::from(viewport.height) - 2. * SETTINGS_MARGIN).min(SETTINGS_MAX_H);
+        let ease = || Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint());
+        div()
+            .id("settings-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if theme.is_dark() {
+                theme.background.opacity(0.72)
+            } else {
+                theme.foreground.opacity(0.28)
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
+            )
+            .child(
+                div()
+                    .id("settings-modal")
+                    .w(px(width))
+                    .h(px(height))
+                    .rounded_xl()
+                    .overflow_hidden()
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .shadow(vec![gpui_kit::BoxShadow {
+                        color: gpui_kit::black().opacity(0.25),
+                        offset: gpui_kit::point(px(0.), px(16.)),
+                        blur_radius: px(56.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(self.settings.clone())
+                    .with_animation("settings-modal", ease(), |el, t| {
+                        el.opacity(t).relative().top(px((1. - t) * 12.))
+                    }),
+            )
+            .with_animation("settings-scrim", ease(), |el, t| el.opacity(t))
     }
 }
 

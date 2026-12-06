@@ -25,7 +25,7 @@ Block types live in the workspace as `blocks/<name>/block.json` plus the script
 | Look | Output renders flat, in the note's own text style; a muted line under it (block name, last update, ↻, ✎ Edit) shows on hover, or always while running, failed or off |
 | Clicks | In the output, clicks select text, copy and follow links as usual; **Edit** on that line, or **Edit config** in the block's ⋮⋮ menu, opens the block's config; that menu also has **Refresh** |
 | Inputs | An ```` ```input ```` fence in the output becomes a row of controls ([below](#inputs-in-block-output)). Changing one writes `name: value` into the note's fence (⌘Z undoes it) and re-runs the block; the old output stays up while it runs |
-| Trust | Off per workspace until you click **Allow…** on a block (or Settings → Workspaces → Run block scripts). Test runs on the Blocks page always run |
+| Trust | Off per workspace until you click **Allow…** on a block (or Settings → General → Run block scripts). Test runs on the Blocks page always run |
 | Saving | Explicit (Save). Every save re-runs that type's blocks; editing the script outside the app doesn't, so use ↻ |
 | On disk | Block folders added, removed or whose `block.json` changed outside the app are picked up when you switch back to Buffer, or within 15 s — no restart |
 

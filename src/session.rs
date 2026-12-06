@@ -20,11 +20,17 @@ const MIN_VISIBLE: f32 = 120.;
 pub struct Session {
     #[serde(default)]
     pub window: Option<WindowFrame>,
-    #[serde(default)]
+    /// A page this version doesn't have (Settings before it became a modal) loads as none.
+    #[serde(default, deserialize_with = "known_page")]
     pub page: Option<Page>,
     /// Keyed by workspace id.
     #[serde(default)]
     pub workspaces: BTreeMap<workspaces::Id, View>,
+}
+
+fn known_page<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Page>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 /// The window's frame as the platform reports it (origin relative to its display).
@@ -161,6 +167,12 @@ mod tests {
         assert_eq!(view.note, Some(7));
         assert_eq!(view.task_tab, tasks::Status::Todo);
         assert!(view.expanded.is_empty());
+    }
+
+    #[test]
+    fn unknown_page_loads_as_none() {
+        let s: Session = serde_json::from_str(r#"{"page":"settings"}"#).unwrap();
+        assert_eq!(s.page, None);
     }
 
     #[test]

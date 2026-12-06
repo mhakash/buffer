@@ -28,7 +28,7 @@ updates; pin once with right-click on the Dock icon → Options → Keep in Dock
 Workdesk is the exception: the old app is removed, so pin Buffer once.
 
 Bump `version` in `Cargo.toml` with each change (rule in [AGENTS.md](../AGENTS.md)); it shows
-under the Settings title and in the app's Info.plist.
+at the bottom of the Settings nav and in the app's Info.plist.
 
 ## Themes
 
