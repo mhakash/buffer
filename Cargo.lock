@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "buffer"
-version = "0.43.0"
+version = "0.43.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4318,6 +4318,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "merman-elk-layered"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "838484b5532d04541ee12f42ab683a43ab852f6430e0343a96b8cb7dece43221"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "merman-layout-elk"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5960fabb35d736baafae456f69404711898a1c709d813f36bd31e2afc21cd085"
+dependencies = [
+ "merman-elk-layered",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "merman-render"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4332,6 +4351,7 @@ dependencies = [
  "libm",
  "manatee",
  "merman-core",
+ "merman-layout-elk",
  "merman-unicode-linebreak",
  "pulldown-cmark",
  "quick-xml 0.42.0",

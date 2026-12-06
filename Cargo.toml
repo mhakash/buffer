@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.43.0"
+version = "0.43.1"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -39,6 +39,7 @@ merman = { version = "=0.9.3", default-features = false, features = [
     "diagram-timeline",
     "diagram-xychart",
     "layout-cytoscape",
+    "layout-elk",
     "svg",
 ] }
 # Image downloads (convert to PNG/JPG/WebP; read what notes show): the version and codecs

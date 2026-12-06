@@ -101,7 +101,7 @@ Task notes and notes render the same Markdown, plus:
 
 | Syntax | Renders as |
 |---|---|
-| ```` ```mermaid ```` fence | Diagram (flowchart, sequence, class, state, ER, gantt, pie, …), rendered natively with Mermaid's own layouts (as on GitHub), in the app's palette with one brand color per node; invalid syntax shows the error and source |
+| ```` ```mermaid ```` fence | Diagram (flowchart, sequence, class, state, ER, gantt, pie, …), rendered natively with Mermaid's own layouts (ELK: right-angle edges), in neutral app colors (color only on nodes styled with `classDef`/`style`), edge labels as chips, sequence actors as avatars with dashed lifelines and long messages/notes wrapped; invalid syntax shows the error and source |
 | ```` ```block <name> ```` fence | A [custom block](custom-blocks.md): your script's output |
 | Leading `---` YAML block | Property rows (lists as pills) |
 | `![](https://…)` | Remote image (fetched by the app) |

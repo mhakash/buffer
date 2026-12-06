@@ -1,0 +1,754 @@
+//! Mermaid diagrams: ```mermaid fences rendered to SVG natively with `merman`, styled from the
+//! app theme (neutral nodes, ELK routing, edge label chips, sequence avatars), shown at natural
+//! size, opened in the full view and offered as downloads.
+
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::{Arc, LazyLock, Mutex},
+};
+
+use gpui_kit::component::{
+    ActiveTheme, Theme,
+    text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast},
+    v_flex,
+};
+use gpui_kit::{
+    App, CursorStyle, Hsla, Image, ImageFormat, ImageSource, InteractiveElement, IntoElement,
+    ParentElement, Rgba, StatefulInteractiveElement, Styled, TextSystem, Window, div, img, px,
+};
+
+use super::download::Download;
+use super::lightbox;
+
+const MERMAID: &str = "mermaid";
+
+/// Renders ```mermaid code fences as diagrams; invalid diagrams show the error and source.
+pub struct MermaidPlugin;
+
+struct Diagram {
+    source: String,
+}
+
+/// A rendered diagram: SVG text (re-scaled for the full view), shown image, natural size.
+#[derive(Clone)]
+struct Rendered {
+    svg: Arc<str>,
+    image: Arc<Image>,
+    size: (f32, f32),
+}
+
+/// Rendered diagram (or the parse error) per (source, palette), so each renders once.
+static CACHE: LazyLock<Mutex<HashMap<u64, Result<Rendered, String>>>> =
+    LazyLock::new(Default::default);
+
+/// Colors as `#rrggbb` for the SVG.
+fn hex(color: Hsla) -> String {
+    let c = Rgba::from(color);
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
+}
+
+/// `base` tinted `amount` (0–1) toward `tint`, opaque.
+fn mix(base: Hsla, tint: Hsla, amount: f32) -> Hsla {
+    let (a, b) = (Rgba::from(base.opacity(1.)), Rgba::from(tint.opacity(1.)));
+    let lerp = |x: f32, y: f32| x + (y - x) * amount;
+    Rgba {
+        r: lerp(a.r, b.r),
+        g: lerp(a.g, b.g),
+        b: lerp(a.b, b.b),
+        a: 1.,
+    }
+    .into()
+}
+
+/// The diagram card's surface: opaque so node and label fills can match it exactly.
+fn diagram_surface(theme: &Theme) -> Hsla {
+    theme.popover.opacity(1.)
+}
+
+/// The font labels are measured and drawn in. The rasterizer (usvg) can't see the hidden
+/// system font, so name one both it and GPUI's text system resolve the same way.
+const DIAGRAM_FONT: &str = "Helvetica Neue";
+
+/// Neutral node outline, also the edge label chip's.
+fn diagram_border(theme: &Theme) -> Hsla {
+    mix(diagram_surface(theme), theme.muted_foreground, 0.5)
+}
+
+/// Mermaid config from the app palette: neutral nodes and muted lines (color only where the
+/// author styles a node), brand colors for charts. ELK routes edges at right angles with
+/// rounded bends. `htmlLabels` lets merman wrap long labels; its raster-safe pipeline turns
+/// them into plain SVG text.
+fn diagram_config(theme: &Theme) -> serde_json::Value {
+    let dark = theme.is_dark();
+    let surface = diagram_surface(theme);
+    let node = hex(mix(
+        surface,
+        theme.foreground,
+        if dark { 0.06 } else { 0.03 },
+    ));
+    let border = hex(diagram_border(theme));
+    let line = hex(mix(surface, theme.muted_foreground, 0.8));
+    let text = hex(theme.foreground);
+    let muted = hex(theme.muted_foreground);
+    let bg = hex(surface);
+    let font = format!("\"{DIAGRAM_FONT}\", Helvetica, Arial, sans-serif");
+    let mut vars = serde_json::json!({
+        "darkMode": dark,
+        "fontFamily": font,
+        "fontSize": "14px",
+        "background": bg,
+        "primaryColor": node,
+        "primaryTextColor": text,
+        "primaryBorderColor": border,
+        "secondaryColor": node,
+        "secondaryTextColor": text,
+        "tertiaryColor": node,
+        "tertiaryTextColor": text,
+        "mainBkg": node,
+        "nodeBorder": border,
+        "nodeTextColor": text,
+        "lineColor": line,
+        "textColor": text,
+        "titleColor": text,
+        "labelTextColor": text,
+        "edgeLabelBackground": bg,
+        "clusterBkg": hex(mix(surface, theme.foreground, if dark { 0.03 } else { 0.015 })),
+        "clusterBorder": border,
+        "noteBkgColor": hex(mix(surface, theme.chart_4, if dark { 0.18 } else { 0.12 })),
+        "noteBorderColor": hex(mix(surface, theme.chart_4, 0.45)),
+        "noteTextColor": text,
+        "actorBkg": node,
+        "actorBorder": border,
+        "actorTextColor": text,
+        "actorLineColor": border,
+        "signalColor": line,
+        "signalTextColor": muted,
+        "loopTextColor": text,
+        "activationBkgColor": node,
+        "activationBorderColor": border,
+        "classText": text,
+        "labelColor": text,
+        "pieTitleTextColor": text,
+        "pieSectionTextColor": text,
+        "pieLegendTextColor": text,
+        "pieStrokeColor": bg,
+        "pieOuterStrokeColor": border,
+        "pieOpacity": "1",
+    });
+    let charts = accents(theme);
+    if let Some(map) = vars.as_object_mut() {
+        // Edge label text, and the state diagram's start dot and end ring.
+        map.insert("transitionLabelColor".into(), muted.into());
+        map.insert("specialStateColor".into(), line.clone().into());
+        map.insert("innerEndBackground".into(), line.clone().into());
+        for i in 0..12 {
+            let color = hex(mix(surface, charts[i % 5], if i < 5 { 0.85 } else { 0.5 }));
+            map.insert(format!("cScale{i}"), color.clone().into());
+            map.insert(format!("cScaleLabel{i}"), text.clone().into());
+            map.insert(format!("pie{}", i + 1), color.into());
+        }
+    }
+    serde_json::json!({
+        "theme": "base",
+        "look": "classic",
+        "layout": "elk",
+        "darkMode": dark,
+        "fontFamily": font,
+        "fontSize": 14,
+        "htmlLabels": true,
+        "flowchart": { "htmlLabels": true, "padding": 16, "wrappingWidth": 200, "minNodeWidth": 0 },
+        "state": { "wrappingWidth": 200, "minNodeWidth": 0 },
+        "sequence": { "wrap": true },
+        "themeVariables": vars,
+    })
+}
+
+fn accents(theme: &Theme) -> [Hsla; 5] {
+    [
+        theme.chart_1,
+        theme.chart_2,
+        theme.chart_3,
+        theme.chart_4,
+        theme.chart_5,
+    ]
+}
+
+/// Edge labels as chips: a rounded, outlined surface behind each label (merman draws the
+/// label as a nested SVG sized to its text, so the chip goes behind it, wider). Labels are
+/// `<g class="label" transform="translate(-w/2, -h/2)">` inside each `edgeLabel`; empty ones
+/// sit at `(0, 0)`. Paint goes in `style`: Mermaid's CSS fades `.edgeLabel rect`. The canvas
+/// grows by the chip padding, as a label at the edge would otherwise be clipped.
+fn chip_labels(svg: &str, theme: &Theme) -> String {
+    const OPEN: &str = "<g class=\"edgeLabel\"";
+    const PAD: f32 = 8.;
+    let (fill, stroke) = (hex(diagram_surface(theme)), hex(diagram_border(theme)));
+    let mut out = String::with_capacity(svg.len() + 1024);
+    let mut rest = svg;
+    let mut chipped = false;
+    while let Some(ix) = rest.find(OPEN) {
+        let Some(end) = rest[ix..].find('>').map(|e| ix + e + 1) else {
+            break;
+        };
+        out.push_str(&rest[..end]);
+        rest = &rest[end..];
+        let label = rest
+            .trim_start()
+            .strip_prefix("<g class=\"label\"")
+            .and_then(|t| attr(&t[..t.find('>')?], "transform"))
+            .and_then(|t| t.strip_prefix("translate(")?.strip_suffix(')'))
+            .map(|t| t.split([',', ' ']).filter_map(|n| n.parse::<f32>().ok()));
+        let Some([x, y]) = label.and_then(|mut n| Some([n.next()?, n.next()?])) else {
+            continue;
+        };
+        let (w, h) = (-2. * x, -2. * y);
+        if w < 1. || h < 1. {
+            continue;
+        }
+        out.push_str(&format!(
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" ry=\"{}\" \
+             style=\"fill:{fill};stroke:{stroke};stroke-width:1;opacity:1\"/>",
+            x - PAD,
+            y - 1.,
+            w + 2. * PAD,
+            h + 2.,
+            h / 2. + 1.,
+            h / 2. + 1.,
+        ));
+        chipped = true;
+    }
+    out.push_str(rest);
+    if chipped {
+        grow_view_box(&mut out, PAD + 1.);
+    }
+    out
+}
+
+/// Widens the root `viewBox` by `margin` on every side.
+fn grow_view_box(svg: &mut String, margin: f32) {
+    let Some(root_end) = svg.find('>') else {
+        return;
+    };
+    let mut root = svg[..root_end].to_string();
+    let Some(nums) = attr(&root, "viewBox").map(|v| {
+        v.split([' ', ','])
+            .filter_map(|n| n.parse::<f32>().ok())
+            .collect::<Vec<_>>()
+    }) else {
+        return;
+    };
+    let [x, y, w, h] = nums[..] else {
+        return;
+    };
+    let grown = format!(
+        "{} {} {} {}",
+        x - margin,
+        y - margin,
+        w + 2. * margin,
+        h + 2. * margin
+    );
+    set_attr(&mut root, "viewBox", &grown);
+    svg.replace_range(..root_end, &root);
+}
+
+/// Sequence diagrams: thin dashed lifelines (Mermaid's CSS widens every `line`), longer
+/// dashes on replies, rounder participant boxes, and an avatar instead of the stick figure.
+/// The figure is a `<g class="actor-man …">` of lines and a head `<circle cx cy r="15">`
+/// above its label.
+fn polish_sequence(svg: &str, theme: &Theme) -> String {
+    let Some(root) = svg.find('>').map(|e| &svg[..e]) else {
+        return svg.to_string();
+    };
+    if attr(root, "aria-roledescription") != Some("sequence") {
+        return svg.to_string();
+    }
+    let (fill, stroke) = (hex(diagram_surface(theme)), hex(diagram_border(theme)));
+    let svg = svg
+        .replace(
+            "rx=\"3\" ry=\"3\" class=\"actor actor-",
+            "rx=\"6\" ry=\"6\" class=\"actor actor-",
+        )
+        .replace(
+            "style=\"stroke-dasharray:3, 3;",
+            "style=\"stroke-dasharray:6, 4;",
+        );
+    const MAN: &str = "<g class=\"actor-man";
+    let mut out = String::with_capacity(svg.len() + 1024);
+    let mut rest = svg.as_str();
+    while let Some(ix) = rest.find(MAN) {
+        let Some(end) = rest[ix..].find('>').map(|e| ix + e + 1) else {
+            break;
+        };
+        out.push_str(&rest[..end]);
+        rest = &rest[end..];
+        let Some(text) = rest.find("<text") else {
+            continue;
+        };
+        let head = rest[..text]
+            .find("<circle")
+            .map(|c| &rest[c..text])
+            .and_then(|h| Some((attr(h, "cx")?.parse().ok()?, attr(h, "cy")?.parse().ok()?)));
+        let Some::<(f32, f32)>((x, y)) = head else {
+            continue;
+        };
+        out.push_str(&avatar(x, y + 14., 18., &fill, &stroke));
+        rest = &rest[text..];
+        // The label hangs below the actor box height; lift it so a note or message under the
+        // actor doesn't touch it.
+        let tag_end = rest.find('>').unwrap_or(rest.len());
+        let mut tag = rest[..tag_end].to_string();
+        if let Some(label_y) = attr(&tag, "y").and_then(|v| v.parse::<f32>().ok()) {
+            set_attr(&mut tag, "y", &(label_y - 12.).to_string());
+        }
+        out.push_str(&tag);
+        rest = &rest[tag_end..];
+    }
+    out.push_str(rest);
+    let id = attr(root, "id").unwrap_or("merman");
+    let css = format!(
+        "#{id} line.actor-line {{ stroke-width: 1px; stroke-dasharray: 4 4; }}\n\
+         #{id} .messageText {{ paint-order: stroke; stroke: {fill}; stroke-width: 6px; \
+         stroke-linejoin: round; }}\n"
+    );
+    out.replacen("</style>", &(css + "</style>"), 1)
+}
+
+/// A person in a circle (head and shoulders), centered on `(x, y)`.
+fn avatar(x: f32, y: f32, r: f32, fill: &str, stroke: &str) -> String {
+    let line = format!("fill:none;stroke:{stroke};stroke-width:1.5");
+    format!(
+        "<circle cx=\"{x}\" cy=\"{y}\" r=\"{r}\" style=\"fill:{fill};stroke:{stroke};stroke-width:1.5\"/>\
+         <circle cx=\"{x}\" cy=\"{}\" r=\"{}\" style=\"{line}\"/>\
+         <path d=\"M{} {} A{} {} 0 0 1 {} {}\" style=\"{line}\"/>",
+        y - 0.22 * r,
+        0.3 * r,
+        x - 0.6 * r,
+        y + 0.75 * r,
+        0.6 * r,
+        0.45 * r,
+        x + 0.6 * r,
+        y + 0.75 * r,
+    )
+}
+
+/// merman sizes the root for a browser (`width="100%"`, CSS `max-width`); the rasterizer needs
+/// the natural size as attributes. Also softer shapes: rounded boxes. Returns the size.
+fn polish_svg(svg: &str) -> Option<(String, (f32, f32))> {
+    let root_end = svg.find('>')?;
+    let (root, body) = svg.split_at(root_end);
+    let view_box = attr(root, "viewBox")?;
+    let nums: Vec<f32> = view_box
+        .split([' ', ','])
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    let [_, _, w, h] = nums[..] else {
+        return None;
+    };
+    let mut root = root.to_string();
+    for (name, value) in [("width", w.to_string()), ("height", h.to_string())] {
+        set_attr(&mut root, name, &value);
+    }
+    if let Some(style) = attr(&root, "style") {
+        let kept = style
+            .split(';')
+            .filter(|d| !d.trim().is_empty() && !d.trim_start().starts_with("max-width"))
+            .collect::<Vec<_>>()
+            .join(";");
+        set_attr(&mut root, "style", &kept);
+    }
+    Some((root + &round_boxes(body), (w, h)))
+}
+
+/// Square node boxes get rounded corners; boxes that set their own radius keep it (a second
+/// `rx` would make the SVG invalid).
+fn round_boxes(svg: &str) -> String {
+    const BOX: &str = "<rect class=\"basic label-container\"";
+    let mut out = String::with_capacity(svg.len() + 256);
+    let mut rest = svg;
+    while let Some(ix) = rest.find(BOX) {
+        let (head, tail) = rest.split_at(ix + BOX.len());
+        out.push_str(head);
+        let tag = &tail[..tail.find('>').unwrap_or(tail.len())];
+        if attr(tag, "rx").is_none() && attr(tag, "ry").is_none() {
+            out.push_str(" rx=\"10\" ry=\"10\"");
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!(" {name}=\"");
+    let start = tag.find(&key)? + key.len();
+    let len = tag[start..].find('"')?;
+    Some(&tag[start..start + len])
+}
+
+/// Replaces `name`'s value in a start tag, or adds the attribute.
+fn set_attr(tag: &mut String, name: &str, value: &str) {
+    let key = format!(" {name}=\"");
+    match tag.find(&key) {
+        Some(start) => {
+            let value_start = start + key.len();
+            let len = tag[value_start..].find('"').unwrap_or(0);
+            tag.replace_range(value_start..value_start + len, value);
+        }
+        None => tag.push_str(&format!("{key}{value}\"")),
+    }
+}
+
+/// The same SVG drawn `scale`× larger, so the full view rasterizes sharp.
+fn scale_svg(svg: &str, (w, h): (f32, f32), scale: f32) -> String {
+    let Some(tag_end) = svg.find('>') else {
+        return svg.to_string();
+    };
+    let (root, body) = svg.split_at(tag_end);
+    let mut root = root.to_string();
+    for (attr, value) in [("width", w), ("height", h)] {
+        let key = format!(" {attr}=\"");
+        if let Some(start) = root.find(&key) {
+            let value_start = start + key.len();
+            if let Some(len) = root[value_start..].find('"') {
+                root.replace_range(
+                    value_start..value_start + len,
+                    &format!("{}", value * scale),
+                );
+            }
+        }
+    }
+    root + body
+}
+
+fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<Rendered, String> {
+    let config = diagram_config(theme);
+    let mut hasher = DefaultHasher::new();
+    source.hash(&mut hasher);
+    config.to_string().hash(&mut hasher);
+    [diagram_surface(theme), diagram_border(theme)]
+        .map(hex)
+        .hash(&mut hasher);
+    let key = hasher.finish();
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache
+        .entry(key)
+        .or_insert_with(|| {
+            let svg = render_mermaid(source, config, text)?;
+            let svg = chip_labels(&svg, theme);
+            let svg = polish_sequence(&svg, theme);
+            let (svg, size) = polish_svg(&svg).ok_or("the renderer returned no size")?;
+            Ok(Rendered {
+                image: Arc::new(Image::from_bytes(
+                    ImageFormat::Svg,
+                    svg.clone().into_bytes(),
+                )),
+                svg: svg.into(),
+                size,
+            })
+        })
+        .clone()
+}
+
+/// Mermaid source → SVG, labels measured with the font they're drawn in so boxes fit them.
+fn render_mermaid(
+    source: &str,
+    config: serde_json::Value,
+    text: Arc<TextSystem>,
+) -> Result<String, String> {
+    use merman::svg::{
+        DeterministicTextMeasurer, MeasurementProfileId, SvgPipeline, TextMeasurementPolicy,
+        TextMeasurementProfile, TextMeasurementProfileIdentity,
+    };
+    let widths = Mutex::new(HashMap::<(String, u64, bool), f64>::new());
+    let measurer = DeterministicTextMeasurer::default().with_width_callback(move |s, style| {
+        let bold = style
+            .font_weight
+            .as_deref()
+            .is_some_and(|w| w == "bold" || w.parse::<u16>().is_ok_and(|w| w >= 600));
+        let key = (s.to_string(), style.font_size.to_bits(), bold);
+        let mut widths = widths.lock().unwrap_or_else(|e| e.into_inner());
+        *widths.entry(key).or_insert_with(|| {
+            let mut f = gpui_kit::font(DIAGRAM_FONT);
+            if bold {
+                f.weight = gpui_kit::FontWeight::BOLD;
+            }
+            let id = text.resolve_font(&f);
+            let size = px(style.font_size as f32);
+            s.chars()
+                .filter_map(|c| text.advance(id, size, c).ok())
+                .map(|a| f64::from(f32::from(a.width)))
+                .sum()
+        })
+    });
+    let id = MeasurementProfileId::new("buffer").map_err(|e| format!("{e:#}"))?;
+    let profile = TextMeasurementProfile::new(
+        TextMeasurementProfileIdentity::new(id, "1").map_err(|e| format!("{e:#}"))?,
+        measurer,
+    );
+    let request = merman::SvgRequest {
+        environment: merman::SvgEnvironment::deterministic()
+            .with_text_measurement_policy(TextMeasurementPolicy::uniform(profile)),
+        pipeline: Some(SvgPipeline::resvg_safe()),
+        ..merman::SvgRequest::default()
+    };
+    let output = merman::Renderer::new()
+        .with_engine(
+            merman::Engine::new().with_site_config(merman::MermaidConfig::from_value(config)),
+        )
+        .render(merman::RenderRequest::svg(
+            source,
+            merman::OperationControl::new(),
+            request,
+        ))
+        .map_err(|e| format!("{e:#}"))?;
+    let merman::RenderOutput::Svg(Some(svg)) = output else {
+        return Err("nothing to draw".into());
+    };
+    Ok(svg.into_parts().0)
+}
+
+/// Opens a diagram in the full view, re-rendered large enough to stay sharp.
+fn open_diagram(diagram: &Rendered, window: &mut Window, cx: &mut App) {
+    let view = window.viewport_size();
+    let (w, h) = diagram.size;
+    let fit = (f32::from(view.width) / w)
+        .min(f32::from(view.height) / h)
+        .clamp(1., 2.);
+    let image = if fit > 1.05 {
+        let svg = scale_svg(&diagram.svg, diagram.size, fit);
+        Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+    } else {
+        diagram.image.clone()
+    };
+    let surface = diagram_surface(cx.theme());
+    let canvas = lightbox::Canvas {
+        size: diagram.size,
+        surface,
+    };
+    let download = Download::svg(framed_svg(diagram, surface), DIAGRAM_NAME);
+    lightbox::open(
+        ImageSource::Image(image),
+        Some(canvas),
+        Some(download),
+        window,
+        cx,
+    );
+}
+
+/// The name a downloaded diagram is offered under.
+const DIAGRAM_NAME: &str = "diagram";
+
+/// Space around a downloaded diagram, on its card surface.
+const EXPORT_PAD: f32 = 24.;
+
+/// The diagram drawn from `source` (in the current theme) as a file to save; `None` when it
+/// doesn't parse.
+pub fn diagram_download(source: &str, cx: &App) -> Option<Download> {
+    let diagram = render_diagram(source, cx.theme(), cx.text_system().clone()).ok()?;
+    Some(Download::svg(
+        framed_svg(&diagram, diagram_surface(cx.theme())),
+        DIAGRAM_NAME,
+    ))
+}
+
+/// A standalone SVG of the diagram on its card surface: its own canvas is transparent and
+/// its text is the theme's foreground, which could vanish on a viewer's background.
+fn framed_svg(diagram: &Rendered, surface: Hsla) -> String {
+    let (w, h) = diagram.size;
+    let (outer_w, outer_h) = (w + 2. * EXPORT_PAD, h + 2. * EXPORT_PAD);
+    let root_end = diagram.svg.find('>').unwrap_or(0);
+    let (root, body) = diagram.svg.split_at(root_end);
+    let mut root = root.to_string();
+    set_attr(&mut root, "x", &EXPORT_PAD.to_string());
+    set_attr(&mut root, "y", &EXPORT_PAD.to_string());
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{outer_w}\" height=\"{outer_h}\" \
+         viewBox=\"0 0 {outer_w} {outer_h}\"><rect width=\"{outer_w}\" height=\"{outer_h}\" \
+         fill=\"{}\"/>{root}{body}</svg>",
+        hex(surface)
+    )
+}
+
+impl MarkdownPlugin for MermaidPlugin {
+    fn is_block(&self) -> bool {
+        true
+    }
+
+    fn name(&self) -> &str {
+        MERMAID
+    }
+
+    fn parse(
+        &self,
+        node: &markdown_ast::Node,
+        cx: &MarkdownParseContext<'_>,
+    ) -> Option<MarkdownNode> {
+        let markdown_ast::Node::Code(code) = node else {
+            return None;
+        };
+        if !code
+            .lang
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case(MERMAID))
+        {
+            return None;
+        }
+        Some(
+            MarkdownNode::new(
+                MERMAID,
+                Diagram {
+                    source: code.value.clone(),
+                },
+            )
+            .text(code.value.clone())
+            .markdown(cx.node_source(node).unwrap_or(&code.value).to_string()),
+        )
+    }
+
+    fn render(&self, node: &MarkdownNode, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let source = node
+            .data::<Diagram>()
+            .map(|d| d.source.as_str())
+            .unwrap_or_default();
+        let frame = v_flex()
+            .w_full()
+            .my_2()
+            .p_5()
+            .gap_2()
+            .rounded_2xl()
+            .border_1()
+            .border_color(theme.border)
+            .bg(diagram_surface(theme));
+        match render_diagram(source, theme, cx.text_system().clone()) {
+            // Natural size, shrunk to the column. `img` alone keeps its intrinsic height when
+            // shrunk, so a box sized by aspect ratio carries the layout and the image fills it.
+            // Taffy derives the height from the full-column width before `max_w` clamps it, so
+            // a narrow diagram would get a far taller box: `max_h` caps it at natural height.
+            Ok(diagram) => {
+                let (w, h) = diagram.size;
+                let mut hasher = DefaultHasher::new();
+                source.hash(&mut hasher);
+                frame.items_center().child(
+                    div()
+                        .id(("mermaid", hasher.finish()))
+                        .w_full()
+                        .max_w(px(w))
+                        .max_h(px(h))
+                        .aspect_ratio(w / h.max(1.))
+                        .cursor(CursorStyle::PointingHand)
+                        .child(img(diagram.image.clone()).size_full())
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            open_diagram(&diagram, window, cx);
+                        }),
+                )
+            }
+            Err(err) => frame
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(format!("Mermaid: {err}")),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_color(theme.muted_foreground)
+                        .whitespace_normal()
+                        .child(source.to_string()),
+                ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_the_diagram_on_its_surface() {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"m\" width=\"40\" height=\"20\" \
+                   viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\" fill=\"#ff0000\"/></svg>";
+        let diagram = Rendered {
+            svg: svg.into(),
+            image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec())),
+            size: (40., 20.),
+        };
+        let surface = Hsla::from(Rgba {
+            r: 0.,
+            g: 0.,
+            b: 1.,
+            a: 1.,
+        });
+        let framed = framed_svg(&diagram, surface);
+        let renderer = gpui_kit::SvgRenderer::new(Arc::new(super::super::Assets));
+        let png = super::super::download::encode(
+            framed.as_bytes(),
+            super::super::download::DownloadFormat::Png,
+            &renderer,
+        )
+        .unwrap();
+        let image = image::load_from_memory(&png).unwrap().to_rgb8();
+        let pad = EXPORT_PAD as u32 * 2;
+        assert_eq!(image.dimensions(), (80 + 2 * pad, 40 + 2 * pad));
+        assert_eq!(image.get_pixel(2, 2).0, [0, 0, 255]);
+        let (w, h) = image.dimensions();
+        assert_eq!(image.get_pixel(w / 2, h / 2).0, [255, 0, 0]);
+    }
+
+    #[test]
+    fn rounds_only_boxes_without_a_radius() {
+        assert_eq!(
+            round_boxes(
+                "<rect class=\"basic label-container\" x=\"1\"/><rect class=\"basic label-container\" rx=\"5\" ry=\"5\"/>"
+            ),
+            "<rect class=\"basic label-container\" rx=\"10\" ry=\"10\" x=\"1\"/><rect class=\"basic label-container\" rx=\"5\" ry=\"5\"/>"
+        );
+    }
+
+    #[test]
+    fn sequence_actor_becomes_an_avatar() {
+        let theme = Theme::from(gpui_kit::component::ThemeColor::light().as_ref());
+        let svg = "<svg id=\"m\" aria-roledescription=\"sequence\"><style>a{}</style>\
+                   <g class=\"actor-man actor-top\"><line x1=\"1\"/><circle cx=\"75\" cy=\"10\" r=\"15\"/>\
+                   <text x=\"75\" y=\"67.5\">User</text></g></svg>";
+        let out = polish_sequence(svg, &theme);
+        assert!(!out.contains("<line"));
+        assert!(out.contains("<circle cx=\"75\" cy=\"24\" r=\"18\""));
+        assert!(out.contains("<text x=\"75\" y=\"55.5\">User</text>"));
+        assert!(out.contains("#m line.actor-line"));
+        assert_eq!(
+            polish_sequence("<svg aria-roledescription=\"flowchart\"><line/>", &theme),
+            "<svg aria-roledescription=\"flowchart\"><line/>"
+        );
+    }
+
+    #[test]
+    fn chips_only_non_empty_edge_labels() {
+        let theme = Theme::from(gpui_kit::component::ThemeColor::light().as_ref());
+        let svg = "<g class=\"edgeLabel\" transform=\"translate(5, 5)\"><g class=\"label\" transform=\"translate(-20, -10)\"></g></g>\
+                   <g class=\"edgeLabel\"><g class=\"label\" transform=\"translate(0, 0)\"></g></g>";
+        let out = chip_labels(svg, &theme);
+        assert_eq!(out.matches("<rect").count(), 1);
+        let framed = chip_labels(&format!("<svg viewBox=\"0 0 100 50\">{svg}</svg>"), &theme);
+        assert!(framed.starts_with("<svg viewBox=\"-9 -9 118 68\">"));
+        assert!(out.contains(
+            "<g class=\"edgeLabel\" transform=\"translate(5, 5)\"><rect x=\"-28\" y=\"-11\" width=\"56\" height=\"22\" rx=\"11\" ry=\"11\""
+        ));
+    }
+
+    #[test]
+    fn scales_svg_root_size() {
+        assert_eq!(
+            scale_svg(
+                "<svg width=\"10\" height=\"20\" viewBox=\"0 0 10 20\"><rect width=\"10\"/>",
+                (10., 20.),
+                2.
+            ),
+            "<svg width=\"20\" height=\"40\" viewBox=\"0 0 10 20\"><rect width=\"10\"/>"
+        );
+    }
+}
