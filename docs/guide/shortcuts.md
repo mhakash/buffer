@@ -20,7 +20,9 @@ Editor keys: [Notes → Block editor](notes.md#block-editor).
 
 Settings (⌘, or the sidebar's **Settings**) opens as a window-sized panel over the page, with
 its sections listed on the left; Esc, ✕ or a click outside closes it. Settings → Preferences
-switches light and dark. **Ambient motion** turns off the drifting glow
+switches light and dark. **Time format** switches every displayed time (title-bar clock, task
+and note timestamps, work-log lines) between 12-hour (`02:05 PM`) and 24-hour (`14:05`, the
+default); file names and backups always stay 24-hour. **Ambient motion** turns off the drifting glow
 and pulsing indicators (saves battery); they also pause while the window is in the background.
 macOS "Reduce motion" is honoured by every animation.
 

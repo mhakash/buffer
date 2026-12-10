@@ -17,7 +17,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Context, Entity, EventEmitter, FontWeight, Hsla,
+    Animation, AnimationExt, AnyElement, App, Context, Entity, EventEmitter, FontWeight, Hsla,
     Subscription, Window, assets::IconName, div, ease_out_quint, prelude::*, px, rgb,
 };
 
@@ -344,8 +344,8 @@ impl TaskDetail {
                     .text_color(theme.muted_foreground)
                     .mr_1()
                     .child(match task.updated_at {
-                        Some(ts) => format!("Edited {}", when(ts)),
-                        None => format!("Created {}", when(task.created_at)),
+                        Some(ts) => format!("Edited {}", when(cx, ts)),
+                        None => format!("Created {}", when(cx, task.created_at)),
                     }),
             )
             .child(
@@ -439,8 +439,10 @@ impl TaskDetail {
 
         let status = task.status();
         let status_since = match status {
-            Status::Done => task.completed_at.map(when),
-            Status::FollowUp => task.follow_up_at.map(|ts| format!("since {}", when(ts))),
+            Status::Done => task.completed_at.map(|ts| when(cx, ts)),
+            Status::FollowUp => task
+                .follow_up_at
+                .map(|ts| format!("since {}", when(cx, ts))),
             Status::Todo => None,
         };
         let status_pill = {
@@ -545,7 +547,7 @@ impl TaskDetail {
             )
             .child(
                 property_row(IconName::Clock, "Created", theme)
-                    .child(div().text_sm().child(when(task.created_at))),
+                    .child(div().text_sm().child(when(cx, task.created_at))),
             )
     }
 
@@ -772,12 +774,12 @@ fn naive_date(date: jiff::civil::Date) -> Option<chrono::NaiveDate> {
     )
 }
 
-pub fn when(ts: DateTime<Utc>) -> String {
+pub fn when(cx: &App, ts: DateTime<Utc>) -> String {
     let local = ts.with_timezone(&Local);
     let today = Local::now().date_naive();
     match (today - local.date_naive()).num_days() {
-        0 => local.format("today %H:%M").to_string(),
-        1 => local.format("yesterday %H:%M").to_string(),
-        _ => local.format("%b %-d, %H:%M").to_string(),
+        0 => format!("today {}", crate::prefs::fmt_time(cx, local)),
+        1 => format!("yesterday {}", crate::prefs::fmt_time(cx, local)),
+        _ => crate::prefs::fmt_timestamp(cx, local),
     }
 }

@@ -1,6 +1,7 @@
 //! User preferences (`settings.json`), held as a GPUI global. App-level (in `storage::app_dir`),
 //! so they stay the same across workspaces.
 
+use chrono::{DateTime, Local};
 use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,54 @@ pub struct Prefs {
     /// Sidebar width (px), set by dragging its right edge.
     #[serde(default = "sidebar_width")]
     pub sidebar_width: f32,
+    /// How times are displayed (clocks, logs, timestamps). Filenames and backups stay 24-hour.
+    #[serde(default)]
+    pub time_format: TimeFormat,
+}
+
+/// Time display format. File names and backup stamps always use 24-hour (sortable, unique).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeFormat {
+    #[default]
+    H24,
+    H12,
+}
+
+impl TimeFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::H24 => "24-hour",
+            Self::H12 => "12-hour",
+        }
+    }
+
+    /// Time of day only: `14:05` / `02:05 PM`.
+    pub fn clock(self, at: DateTime<Local>) -> String {
+        let fmt = match self {
+            Self::H12 => "%I:%M %p",
+            Self::H24 => "%H:%M",
+        };
+        at.format(fmt).to_string()
+    }
+
+    /// Full timestamp as used by logs and property rows: `Nov 20, 14:05` / `Nov 20, 02:05 PM`.
+    pub fn timestamp(self, at: DateTime<Local>) -> String {
+        let fmt = match self {
+            Self::H12 => "%b %-d, %I:%M %p",
+            Self::H24 => "%b %-d, %H:%M",
+        };
+        at.format(fmt).to_string()
+    }
+}
+
+/// Formats `at` per the **Time format** setting.
+pub fn fmt_time(cx: &App, at: DateTime<Local>) -> String {
+    get(cx).time_format.clock(at)
+}
+
+/// Formats `at` per the **Time format** setting, date included.
+pub fn fmt_timestamp(cx: &App, at: DateTime<Local>) -> String {
+    get(cx).time_format.timestamp(at)
 }
 
 fn detail_width() -> f32 {
@@ -47,6 +96,7 @@ impl Default for Prefs {
             detail_width: detail_width(),
             sidebar_hidden: false,
             sidebar_width: sidebar_width(),
+            time_format: TimeFormat::default(),
         }
     }
 }
@@ -96,5 +146,19 @@ mod tests {
         assert!(prefs.ambient);
         assert!(!prefs.sidebar_hidden);
         assert_eq!(prefs.sidebar_width, crate::workspace::SIDEBAR_DEFAULT_W);
+        assert_eq!(prefs.time_format, TimeFormat::H24);
+    }
+
+    #[test]
+    fn time_formats() {
+        use chrono::TimeZone;
+        let at = chrono::Local
+            .with_ymd_and_hms(2025, 11, 20, 14, 5, 0)
+            .single()
+            .unwrap();
+        assert_eq!(TimeFormat::H24.clock(at), "14:05");
+        assert_eq!(TimeFormat::H12.clock(at), "02:05 PM");
+        assert_eq!(TimeFormat::H24.timestamp(at), "Nov 20, 14:05");
+        assert_eq!(TimeFormat::H12.timestamp(at), "Nov 20, 02:05 PM");
     }
 }

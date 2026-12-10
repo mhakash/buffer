@@ -25,6 +25,8 @@ use crate::{
 };
 
 const APPEARANCES: [Appearance; 2] = [Appearance::Light, Appearance::Dark];
+const TIME_FORMATS: [crate::prefs::TimeFormat; 2] =
+    [crate::prefs::TimeFormat::H24, crate::prefs::TimeFormat::H12];
 const NAV_W: f32 = 220.;
 /// Width of the label column in a Secrets & config row.
 const VAULT_NAME_W: f32 = 180.;
@@ -299,6 +301,25 @@ impl SettingsPage {
                     .selected_index(APPEARANCES.iter().position(|a| *a == current).unwrap_or(0))
                     .children(APPEARANCES.map(|a| Tab::new().label(a.label())))
                     .on_click(|ix, _, cx| theme::set(APPEARANCES[*ix], cx)),
+                theme,
+            ))
+            .child(row(
+                "Time format",
+                Some("How times appear in clocks, logs and timestamps"),
+                TabBar::new("time-format")
+                    .segmented()
+                    .small()
+                    .selected_index(
+                        TIME_FORMATS
+                            .iter()
+                            .position(|f| *f == prefs::get(cx).time_format)
+                            .unwrap_or(0),
+                    )
+                    .children(TIME_FORMATS.map(|f| Tab::new().label(f.label())))
+                    .on_click(|ix, _, cx| {
+                        let fmt = TIME_FORMATS[*ix];
+                        prefs::update(cx, |p| p.time_format = fmt);
+                    }),
                 theme,
             ))
             .child(row(

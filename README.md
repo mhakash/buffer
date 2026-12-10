@@ -80,6 +80,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Picks up where you left off: window position and size, page, open task, note and tabs
 - Back and forward through pages, notes and tasks you visited (⌘[ ⌘], title-bar arrows, mouse buttons)
 - Light and dark themes from a JSON palette, ambient aurora backdrop, Reduce Motion respected
+- 12- or 24-hour time display everywhere times appear
 
 ## Requirements
 

@@ -163,7 +163,7 @@ fn slash_items(query: &str, files: bool, pages: bool, cx: &App) -> Vec<SlashItem
             label: "Log entry".into(),
             icon: Icon::new(IconName::ScrollText),
             kind: Kind::Bullet,
-            text: crate::tasks::log_stamp(chrono::Utc::now()),
+            text: crate::tasks::log_stamp(chrono::Utc::now(), crate::prefs::get(cx).time_format),
             custom: false,
             file: None,
             page: false,

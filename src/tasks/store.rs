@@ -22,11 +22,11 @@ pub struct TaskStore {
 }
 
 impl TaskStore {
-    pub fn load(_cx: &mut Context<Self>) -> Self {
-        Self::from_disk()
+    pub fn load(cx: &mut Context<Self>) -> Self {
+        Self::from_disk(crate::prefs::get(cx).time_format)
     }
 
-    fn from_disk() -> Self {
+    fn from_disk(fmt: crate::prefs::TimeFormat) -> Self {
         let mut data: TaskData = storage::load(FILE);
         let mut store = Self {
             save_error: None,
@@ -46,7 +46,7 @@ impl TaskStore {
                 let details: TaskDetails = storage::load(&format!("{dir}/task.json"));
                 task.set_details(details, storage::load_text(&format!("{dir}/notes.md")));
             }
-            if task.fold_legacy() {
+            if task.fold_legacy(fmt) {
                 folded.push(task.id);
             }
             store.data.tasks.push(task);
@@ -519,7 +519,7 @@ mod tests {
             "links":[{"id":6,"url":"https://x.dev"}],"log":[{"id":7,"at":"2026-01-02T00:00:00Z","text":"did"}]}]}"##;
         std::fs::write(dir.join(FILE), v1).unwrap();
 
-        let store = TaskStore::from_disk();
+        let store = TaskStore::from_disk(crate::prefs::TimeFormat::H24);
         assert!(store.save_error.is_none(), "{:?}", store.save_error);
         let index = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(index.contains("\"version\": 2") && !index.contains("Plan"));
@@ -529,7 +529,7 @@ mod tests {
         assert!(notes.contains("## Work log") && notes.contains("did"));
 
         // Reload reads details back from the folder.
-        let store = TaskStore::from_disk();
+        let store = TaskStore::from_disk(crate::prefs::TimeFormat::H24);
         let task = store.task(5).unwrap();
         assert_eq!(task.categories, vec![1]);
         assert_eq!(task.notes, notes);

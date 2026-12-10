@@ -563,7 +563,7 @@ impl Workspace {
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
-                            .child(now.format("%H:%M").to_string()),
+                            .child(prefs::fmt_time(cx, now)),
                     ),
             )
     }

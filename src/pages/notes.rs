@@ -807,11 +807,11 @@ impl NotesPage {
             .border_color(theme.border)
             .child(
                 property_row(IconName::Clock, "Created", theme)
-                    .child(div().text_sm().child(when(note.created_at))),
+                    .child(div().text_sm().child(when(cx, note.created_at))),
             )
             .child(
                 property_row(IconName::Pencil, "Edited", theme)
-                    .child(div().text_sm().child(when(note.updated_at))),
+                    .child(div().text_sm().child(when(cx, note.updated_at))),
             )
             .child(
                 property_row(IconName::Tags, "Tags", theme).child(

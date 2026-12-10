@@ -973,7 +973,7 @@ impl TasksPage {
         let group = SharedString::from(format!("task-row-{id}"));
         let hover = theme.secondary;
         let meta = match (task.completed_at, task.follow_up_at) {
-            (Some(ts), _) => ts.with_timezone(&Local).format("%H:%M").to_string(),
+            (Some(ts), _) => crate::prefs::fmt_time(cx, ts.with_timezone(&Local)),
             (None, Some(since)) => age(since),
             (None, None) => age(task.created_at),
         };

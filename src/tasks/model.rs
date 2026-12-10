@@ -200,7 +200,7 @@ pub struct LogEntry {
 impl Task {
     /// Moves pre-0.27 subtasks, links and work log into the notes as Markdown (a checklist,
     /// a link list, a log newest first). True if there was anything to move.
-    pub fn fold_legacy(&mut self) -> bool {
+    pub fn fold_legacy(&mut self, fmt: crate::prefs::TimeFormat) -> bool {
         if self.subtasks.is_empty() && self.links.is_empty() && self.log.is_empty() {
             return false;
         }
@@ -229,7 +229,7 @@ impl Task {
                 .log
                 .iter()
                 .rev()
-                .map(|e| format!("- {}{}", log_stamp(e.at), e.text))
+                .map(|e| format!("- {}{}", log_stamp(e.at, fmt), e.text))
                 .collect();
             sections.push(format!("## Work log\n\n{}", items.join("\n")));
         }
@@ -419,12 +419,9 @@ pub fn link_markdown(url: &str) -> String {
     crate::editor::link_markdown(&super::links::classify(url).label, url)
 }
 
-/// `**Nov 20, 14:05** — `: start of a work-log line.
-pub fn log_stamp(at: DateTime<Utc>) -> String {
-    format!(
-        "**{}** — ",
-        at.with_timezone(&Local).format("%b %-d, %H:%M")
-    )
+/// `**Nov 20, 14:05** — `: start of a work-log line, time formatted per `fmt`.
+pub fn log_stamp(at: DateTime<Utc>, fmt: crate::prefs::TimeFormat) -> String {
+    format!("**{}** — ", fmt.timestamp(at.with_timezone(&Local)))
 }
 
 pub fn is_url(word: &str) -> bool {
@@ -521,7 +518,7 @@ mod tests {
             "log":[{"id":5,"at":"2026-01-01T10:00:00Z","text":"first"},
                    {"id":6,"at":"2026-01-02T10:00:00Z","text":"second"}]}"#;
         let mut task: Task = serde_json::from_str(json).unwrap();
-        assert!(task.fold_legacy());
+        assert!(task.fold_legacy(crate::prefs::TimeFormat::H24));
         assert!(task.subtasks.is_empty() && task.links.is_empty() && task.log.is_empty());
         assert!(
             task.notes
@@ -533,7 +530,7 @@ mod tests {
         );
         let second = task.notes.find("second").unwrap();
         assert!(second < task.notes.find("first").unwrap(), "newest first");
-        assert!(!task.fold_legacy());
+        assert!(!task.fold_legacy(crate::prefs::TimeFormat::H24));
         assert_eq!(task.todo_progress(), (1, 2));
         assert_eq!(task.web_links(), ["https://jira.x.com/browse/PAY-88"]);
     }
