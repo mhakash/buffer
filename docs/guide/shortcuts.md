@@ -18,7 +18,8 @@
 | ⌘⇧W / ⌘Q | Close window (app stays in Dock) / Quit |
 
 Tabs show in the title bar once there's more than one; each shows its note's or task's title (or
-its page) and keeps its own back/forward history. They are per workspace and come back at launch.
+its page) and keeps its own back/forward history. Drag a tab to reorder. Tabs shrink as you open
+more; past that the strip scrolls sideways (the active tab is scrolled into view). They are per workspace and come back at launch.
 
 Editor keys: [Notes → Block editor](notes.md#block-editor).
 

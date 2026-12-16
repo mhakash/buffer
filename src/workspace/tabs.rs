@@ -5,8 +5,11 @@ use gpui_kit::component::{
     Icon, Sizable, Theme, h_flex,
     menu::{ContextMenuExt as _, PopupMenuItem},
 };
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, MouseButton, SharedString, Window,
+    AnyElement, ClickEvent, Context, DragMoveEvent, FontWeight, MouseButton, SharedString, Window,
     assets::IconName, div, prelude::*, px,
 };
 
@@ -22,16 +25,73 @@ const TAB_MAX_W: f32 = 180.;
 const TAB_MIN_W: f32 = 72.;
 
 pub(super) struct Tab {
+    /// Stable across reordering: element ids and drags follow it.
+    id: u64,
     place: Place,
     history: History<Place>,
 }
 
 impl Tab {
     pub(super) fn new(place: Place) -> Self {
+        Self::with_history(place, History::default())
+    }
+
+    fn with_history(place: Place, history: History<Place>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
             place,
-            history: History::default(),
+            history,
         }
+    }
+}
+
+/// Drag payload of a tab being moved.
+#[derive(Clone)]
+pub(super) struct TabDrag {
+    id: u64,
+    icon: IconName,
+    title: SharedString,
+}
+
+/// What follows the pointer while a tab is dragged.
+struct TabDragPreview(TabDrag);
+
+impl Render for TabDragPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .max_w(px(TAB_MAX_W))
+            .h(px(26.))
+            .px_2()
+            .gap_1p5()
+            .rounded_lg()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .bg(theme.secondary_active)
+            .border_1()
+            .border_color(theme.border)
+            .text_color(theme.foreground)
+            .child(
+                Icon::new(self.0.icon.clone())
+                    .xsmall()
+                    .text_color(theme.primary),
+            )
+            .child(div().min_w_0().truncate().child(self.0.title.clone()))
+    }
+}
+
+/// Index `from` moved to `to`, with the other indices shifting to make room; returns where
+/// index `keep` ends up.
+fn moved_index(keep: usize, from: usize, to: usize) -> usize {
+    if keep == from {
+        to
+    } else if from < keep && keep <= to {
+        keep - 1
+    } else if to <= keep && keep < from {
+        keep + 1
+    } else {
+        keep
     }
 }
 
@@ -79,6 +139,27 @@ impl Workspace {
         self.history = std::mem::take(&mut self.tabs[ix].history);
         let place = self.valid(self.tabs[ix].place, cx);
         self.show_place(place, window, cx);
+        self.tab_scroll.scroll_to_item(ix);
+    }
+
+    /// The dragged tab passes over tab `ix`: it takes that slot.
+    fn drag_tab_over(&mut self, id: u64, ix: usize, cx: &mut Context<Self>) {
+        self.dragging_tab = Some(id);
+        let Some(from) = self.tabs.iter().position(|t| t.id == id) else {
+            return;
+        };
+        if from != ix {
+            let tab = self.tabs.remove(from);
+            self.tabs.insert(ix, tab);
+            self.active_tab = moved_index(self.active_tab, from, ix);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn end_tab_drag(&mut self, cx: &mut Context<Self>) {
+        if self.dragging_tab.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// `place` with what was deleted since it was shown taken out.
@@ -123,7 +204,7 @@ impl Workspace {
     ) {
         self.stash_tab(cx);
         let ix = self.active_tab + 1;
-        self.tabs.insert(ix, Tab { place, history });
+        self.tabs.insert(ix, Tab::with_history(place, history));
         self.activate_tab(ix, window, cx);
     }
 
@@ -208,24 +289,38 @@ impl Workspace {
             Vec::new()
         };
         h_flex()
-            .id("tabs")
+            .w_0()
             .flex_1()
             .min_w_0()
             .ml_2()
             .gap_1()
-            .overflow_x_hidden()
-            .children(tabs)
+            .child(
+                h_flex()
+                    .id("tabs")
+                    .min_w_0()
+                    .gap_1()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tab_scroll)
+                    .children(tabs),
+            )
             .child(new_tab)
             .into_any_element()
     }
 
     fn render_tab(&self, ix: usize, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let active = ix == self.active_tab;
+        let id = self.tabs[ix].id;
+        let dragged = self.dragging_tab == Some(id);
         let (icon, title) = self.tab_label(ix, cx);
-        let group = SharedString::from(format!("tab-{ix}"));
+        let group = SharedString::from(format!("tab-{id}"));
+        let drag = TabDrag {
+            id,
+            icon: icon.clone(),
+            title: title.clone(),
+        };
         let this = cx.entity().downgrade();
         let close = icon_button(
-            ("tab-close", ix),
+            ("tab-close", id),
             IconName::X,
             theme.muted_foreground,
             "Close tab (⌘W)",
@@ -237,7 +332,7 @@ impl Workspace {
             this.close_tab(ix, window, cx);
         }));
         h_flex()
-            .id(("tab", ix as u64))
+            .id(("tab", id))
             .group(group.clone())
             .flex_shrink(1.)
             .min_w(px(TAB_MIN_W))
@@ -258,6 +353,29 @@ impl Workspace {
                 s.text_color(theme.muted_foreground)
                     .hover(|s| s.bg(theme.secondary))
             })
+            .when(dragged, |s| s.opacity(0.4))
+            .on_drag(drag, |drag: &TabDrag, _, _, cx| {
+                cx.new(|_| TabDragPreview(drag.clone()))
+            })
+            // Over the far half of a neighbour, the dragged tab takes its slot (the half keeps
+            // tabs of different widths from swapping back and forth).
+            .on_drag_move::<TabDrag>(cx.listener(
+                move |this, event: &DragMoveEvent<TabDrag>, _, cx| {
+                    let pos = event.event.position;
+                    if !event.bounds.contains(&pos) {
+                        return;
+                    }
+                    let dragged = event.drag(cx).id;
+                    let Some(from) = this.tabs.iter().position(|t| t.id == dragged) else {
+                        return;
+                    };
+                    let center = event.bounds.center().x;
+                    let past = (from < ix && pos.x > center) || (from > ix && pos.x < center);
+                    if from == ix || past {
+                        this.drag_tab_over(dragged, ix, cx);
+                    }
+                },
+            ))
             // Take the press, so the title bar doesn't start moving the window.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_mouse_up(
@@ -307,5 +425,22 @@ impl Workspace {
                 .min_w(px(180.))
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved_index;
+
+    #[test]
+    fn indices_follow_a_moved_tab() {
+        // [a b c d]: b (1) moves to 3 → [a c d b].
+        assert_eq!(moved_index(1, 1, 3), 3);
+        assert_eq!(moved_index(2, 1, 3), 1);
+        assert_eq!(moved_index(3, 1, 3), 2);
+        assert_eq!(moved_index(0, 1, 3), 0);
+        // d (3) moves to 0 → [d a b c].
+        assert_eq!(moved_index(0, 3, 0), 1);
+        assert_eq!(moved_index(2, 3, 0), 3);
     }
 }

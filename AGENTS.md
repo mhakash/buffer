@@ -41,6 +41,7 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Focus during window construction is dropped | `cx.defer_in(window, …)` (see `Workspace::new`) |
 | `FocusHandle::focus` / `InputState::set_value` need `window, cx` | thread `window` through; subscribe with `subscribe_in` |
 | macOS build needs full Xcode `metal` | not needed: gpui-kit enables `runtime_shaders` |
+| Content in the kit `TitleBar` pushes the right side off-window | its inner bar sizes from content; give your growing child `.w_0().flex_1().min_w_0()` (see `render_title_bar`) |
 | Window chrome | transparent title bar (`TitleBar::title_bar_options` + `TitleBar::window_options`); kit `TitleBar` owns dragging, so keep it rendered at the top |
 | Focus state of an `InputState` | `entity.focus_handle(cx)` needs `gpui_kit::Focusable` in scope |
 | `BoxShadow` literal | needs `inset: false` |

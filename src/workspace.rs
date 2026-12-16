@@ -86,6 +86,10 @@ pub struct Workspace {
     /// Open tabs; the active one's slot is stale (its place and history are live here).
     tabs: Vec<tabs::Tab>,
     active_tab: usize,
+    /// The tab strip's horizontal scroll (it scrolls once tabs reach their minimum width).
+    tab_scroll: gpui_kit::ScrollHandle,
+    /// Tab being dragged to a new position, drawn faded.
+    dragging_tab: Option<u64>,
     /// Going back or forward: the changes it makes aren't new places.
     revisiting: bool,
 }
@@ -273,6 +277,8 @@ impl Workspace {
             history: History::default(),
             tabs: vec![tabs::Tab::new(Place::page(page))],
             active_tab: 0,
+            tab_scroll: gpui_kit::ScrollHandle::new(),
+            dragging_tab: None,
             revisiting: false,
         }
     }
@@ -568,6 +574,9 @@ impl Workspace {
                         .xsmall()
                         .on_click(|_, _, cx| toggle_sidebar(cx)),
                     )
+                    // Zero basis: the kit's bar sizes itself from its content's widths, so without
+                    // it the tabs would push the date off the window.
+                    .w_0()
                     .flex_1()
                     .min_w_0()
                     .child(self.history_button(true, theme, cx))
@@ -1075,6 +1084,8 @@ impl Render for Workspace {
                 },
             ))
             .on_drop::<ResizeSidebar>(|_, _, cx| prefs::save(cx))
+            // A tab dropped anywhere: it already moved while dragging.
+            .on_drop::<tabs::TabDrag>(cx.listener(|this, _, _, cx| this.end_tab_drag(cx)))
             .relative()
             .size_full()
             .overflow_hidden()
