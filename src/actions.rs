@@ -23,6 +23,11 @@ actions!(
         SearchNotes,
         GoBack,
         GoForward,
+        NewTab,
+        DuplicateTab,
+        CloseTab,
+        NextTab,
+        PreviousTab,
     ]
 );
 
@@ -37,7 +42,15 @@ pub struct OpenNote {
 pub fn init(cx: &mut App) {
     let bindings = [
         bind("secondary-q", Quit, cx),
-        bind("secondary-w", CloseWindow, cx),
+        bind("secondary-w", CloseTab, cx),
+        bind("secondary-shift-w", CloseWindow, cx),
+        bind("secondary-t", NewTab, cx),
+        bind("secondary-shift-d", DuplicateTab, cx),
+        bind("ctrl-tab", NextTab, cx),
+        bind("ctrl-shift-tab", PreviousTab, cx),
+        // ⌘⇧] / ⌘⇧[ arrive as the shifted characters.
+        bind("secondary-}", NextTab, cx),
+        bind("secondary-{", PreviousTab, cx),
         bind("secondary-shift-t", ToggleTheme, cx),
         bind("secondary-n", NewTask, cx),
         bind("secondary-1", ShowTasks, cx),
@@ -73,6 +86,9 @@ pub fn init(cx: &mut App) {
             MenuItem::action("New Note", NewNote),
             MenuItem::action("Start/Pause Focus Timer", ToggleTimer),
             MenuItem::separator(),
+            MenuItem::action("New Tab", NewTab),
+            MenuItem::action("Duplicate Tab", DuplicateTab),
+            MenuItem::action("Close Tab", CloseTab),
             MenuItem::action("Close Window", CloseWindow),
         ]),
         Menu::new("View").items([
@@ -84,6 +100,8 @@ pub fn init(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Back", GoBack),
             MenuItem::action("Forward", GoForward),
+            MenuItem::action("Next Tab", NextTab),
+            MenuItem::action("Previous Tab", PreviousTab),
             MenuItem::separator(),
             MenuItem::action("Search Notes", SearchNotes),
             MenuItem::action("Toggle Sidebar", ToggleSidebar),

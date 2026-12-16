@@ -18,7 +18,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, FontWeight,
+    AnyElement, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, FontWeight,
     ScrollHandle, SharedString, Subscription, Task, Window, assets::IconName, div, prelude::*, px,
 };
 
@@ -38,6 +38,8 @@ const SEARCH_DELAY_MS: u64 = 120;
 
 pub enum TreeEvent {
     Open(NoteId),
+    /// ⌘-click or the row menu: open in a new tab.
+    OpenInNewTab(NoteId),
     /// New note; a sub-page of the given note, if any.
     Create(Option<NoteId>),
 }
@@ -241,6 +243,13 @@ impl NoteTree {
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
         }
         cx.emit(TreeEvent::Open(id));
+    }
+
+    fn open_in_new_tab(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.query(cx).is_empty() {
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        cx.emit(TreeEvent::OpenInNewTab(id));
     }
 
     fn toggle(&mut self, id: NoteId, cx: &mut Context<Self>) {
@@ -533,13 +542,26 @@ impl NoteTree {
                                 let store_del = store.clone();
                                 let title = menu_title.clone();
                                 let tree = tree.clone();
-                                let mut menu = menu.item(
-                                    PopupMenuItem::new("Add sub-page")
-                                        .icon(IconName::Plus)
-                                        .on_click(move |_, _, cx| {
-                                            tree.update(cx, |t, cx| t.create_in(id, cx)).ok();
-                                        }),
-                                );
+                                let tree_tab = tree.clone();
+                                let mut menu = menu
+                                    .item(
+                                        PopupMenuItem::new("Open in new tab")
+                                            .icon(IconName::ExternalLink)
+                                            .on_click(move |_, window, cx| {
+                                                tree_tab
+                                                    .update(cx, |t, cx| {
+                                                        t.open_in_new_tab(id, window, cx)
+                                                    })
+                                                    .ok();
+                                            }),
+                                    )
+                                    .item(
+                                        PopupMenuItem::new("Add sub-page")
+                                            .icon(IconName::Plus)
+                                            .on_click(move |_, _, cx| {
+                                                tree.update(cx, |t, cx| t.create_in(id, cx)).ok();
+                                            }),
+                                    );
                                 if !top_level {
                                     menu = menu.item(
                                         PopupMenuItem::new("Move to top level")
@@ -631,7 +653,13 @@ impl NoteTree {
             .child(lead)
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(!dragging, |s| s.child(actions))
-            .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx)))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.modifiers().secondary(cx) {
+                    this.open_in_new_tab(id, window, cx)
+                } else {
+                    this.open(id, window, cx)
+                }
+            }))
             .when(draggable, |s| {
                 s.on_drag(NoteDrag { id, title }, |drag: &NoteDrag, _, _, cx| {
                     cx.new(|_| NoteDragPreview {

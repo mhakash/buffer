@@ -1,8 +1,33 @@
 //! Back / forward through the places a window showed, like a browser.
 
+use crate::{notes::NoteId, pages::Page, tasks};
+
+/// Where a tab is, as back / forward and switching tabs return to it.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Place {
+    pub page: Page,
+    /// The open note, on the Notes page.
+    #[serde(default)]
+    pub note: Option<NoteId>,
+    /// The open task, on pages that show one.
+    #[serde(default)]
+    pub task: Option<tasks::Id>,
+}
+
+impl Place {
+    pub fn page(page: Page) -> Self {
+        Self {
+            page,
+            note: None,
+            task: None,
+        }
+    }
+}
+
 /// Oldest places are dropped past this many.
 const MAX: usize = 100;
 
+#[derive(Clone)]
 pub struct History<T> {
     back: Vec<T>,
     current: Option<T>,

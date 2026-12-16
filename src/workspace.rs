@@ -1,5 +1,7 @@
 //! Root view of the main window: ambient backdrop, title bar, sidebar and the active page.
 
+mod tabs;
+
 use std::{path::PathBuf, time::Duration};
 
 use chrono::Local;
@@ -18,13 +20,14 @@ use gpui_kit::{
 
 use crate::{
     actions::{
-        CloseWindow, GoBack, GoForward, NewNote, NewTask, NewWorkspace, OpenNote, SearchNotes,
-        ShowBlocks, ShowFocus, ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        CloseTab, CloseWindow, DuplicateTab, GoBack, GoForward, NewNote, NewTab, NewTask,
+        NewWorkspace, NextTab, OpenNote, PreviousTab, SearchNotes, ShowBlocks, ShowFocus,
+        ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{aurora::Aurora, fx, icon_button, lightbox},
     focus::FocusTimer,
-    history::History,
-    notes::{NoteId, NoteStore},
+    history::{History, Place},
+    notes::{IndexChanged, NoteId, NoteStore},
     pages::{
         BlocksPage, CloseSettings, DetailEvent, FocusPage, NoteSelected, NoteTree, NotesPage,
         OpenTask, PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SettingsPage, SettingsSection,
@@ -78,20 +81,13 @@ pub struct Workspace {
     /// Coming back to the app picks up block types changed on disk meanwhile.
     _activation: Subscription,
     _subscriptions: Vec<Subscription>,
-    /// Places shown, for back / forward (⌘[ ⌘]).
+    /// The active tab's places, for back / forward (⌘[ ⌘]).
     history: History<Place>,
+    /// Open tabs; the active one's slot is stale (its place and history are live here).
+    tabs: Vec<tabs::Tab>,
+    active_tab: usize,
     /// Going back or forward: the changes it makes aren't new places.
     revisiting: bool,
-}
-
-/// Where the window is, as back / forward return to it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Place {
-    page: Page,
-    /// The open note, on the Notes page.
-    note: Option<NoteId>,
-    /// The open task, on pages that show one.
-    task: Option<crate::tasks::Id>,
 }
 
 /// Everything that belongs to one workspace; rebuilt when the active workspace changes.
@@ -120,8 +116,14 @@ impl Content {
         let blocks = cx.new(|cx| BlocksPage::new(window, cx));
         let settings = cx.new(|cx| SettingsPage::new(store.clone(), window, cx));
         let note_store = notes.read(cx).store();
-        let detail = cx.new(|cx| TaskDetail::new(store.clone(), note_store, window, cx));
+        let detail = cx.new(|cx| TaskDetail::new(store.clone(), note_store.clone(), window, cx));
         let subscriptions = vec![
+            // Tab titles show note titles.
+            cx.subscribe(&note_store, |this, _, _: &IndexChanged, cx| {
+                if this.tabs.len() > 1 {
+                    cx.notify();
+                }
+            }),
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe(&timer, |_, _, cx| cx.notify()),
             cx.subscribe_in(&tasks, window, |this, _, e: &OpenTask, window, cx| {
@@ -142,6 +144,13 @@ impl Content {
                         let id = *id;
                         this.navigate(Page::Notes, window, cx);
                         this.notes.update(cx, |n, cx| n.select(id, window, cx));
+                    }
+                    TreeEvent::OpenInNewTab(id) => {
+                        let place = Place {
+                            note: Some(*id),
+                            ..Place::page(Page::Notes)
+                        };
+                        this.open_tab(place, History::default(), window, cx);
                     }
                     TreeEvent::Create(parent) => {
                         let parent = *parent;
@@ -262,6 +271,8 @@ impl Workspace {
             _activation: activation,
             _subscriptions: content.subscriptions,
             history: History::default(),
+            tabs: vec![tabs::Tab::new(Place::page(page))],
+            active_tab: 0,
             revisiting: false,
         }
     }
@@ -279,6 +290,8 @@ impl Workspace {
         self._subscriptions = content.subscriptions;
         // Its places belong to the old workspace.
         self.history = History::default();
+        self.tabs = vec![tabs::Tab::new(Place::page(self.active))];
+        self.active_tab = 0;
     }
 
     /// The active workspace changed: drop every store and page and load them from the new root.
@@ -305,6 +318,8 @@ impl Workspace {
             note: self.notes.read(cx).selected(),
             expanded: self.tree.read(cx).expanded(),
             block: self.blocks.read(cx).selected(),
+            tabs: self.tab_places(cx),
+            active_tab: self.active_tab,
         }
     }
 
@@ -354,6 +369,7 @@ impl Workspace {
                 self.focus_handle.focus(window, cx);
             }
         }
+        self.restore_tabs(&view.tabs, view.active_tab);
         self.track(cx);
         cx.notify();
     }
@@ -402,9 +418,13 @@ impl Workspace {
         } else {
             self.history.forward(exists)
         };
-        let Some(place) = place else {
-            return;
-        };
+        if let Some(place) = place {
+            self.show_place(place, window, cx);
+        }
+    }
+
+    /// Shows `place` (back / forward, switching tab) without recording it as a new place.
+    fn show_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         self.revisiting = true;
         self.navigate(place.page, window, cx);
         if let Some(id) = place.note {
@@ -548,11 +568,16 @@ impl Workspace {
                         .xsmall()
                         .on_click(|_, _, cx| toggle_sidebar(cx)),
                     )
+                    .flex_1()
+                    .min_w_0()
                     .child(self.history_button(true, theme, cx))
-                    .child(self.history_button(false, theme, cx)),
+                    .child(self.history_button(false, theme, cx))
+                    .child(self.render_tabs(theme, cx)),
             )
             .child(
                 h_flex()
+                    .flex_none()
+                    .pl_4()
                     .pr_4()
                     .gap_2()
                     .text_xs()
@@ -1003,6 +1028,21 @@ impl Render for Workspace {
                 cx.listener(|this, _, window, cx| this.go(false, window, cx)),
             )
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
+            .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
+                this.duplicate_tab(this.active_tab, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                if this.tabs.len() > 1 {
+                    this.close_tab(this.active_tab, window, cx)
+                } else {
+                    window.remove_window()
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &PreviousTab, window, cx| this.cycle_tab(-1, window, cx)),
+            )
             .on_action(|_: &ToggleSidebar, _, cx| toggle_sidebar(cx))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
                 if prefs::get(cx).sidebar_hidden {

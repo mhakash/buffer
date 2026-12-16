@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use gpui_kit::{App, Bounds, DisplayId, Global, Window, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
 
-use crate::{notes::NoteId, pages::Page, storage, tasks, workspaces};
+use crate::{history::Place, notes::NoteId, pages::Page, storage, tasks, workspaces};
 
 const FILE: &str = "session.json";
 /// A restored window keeps at least this much of itself on its display.
@@ -68,6 +68,24 @@ pub struct View {
     /// Block type open on the Blocks page.
     #[serde(default)]
     pub block: Option<String>,
+    /// Open tabs, when there's more than one (a tab on a page this version lacks is dropped).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_places"
+    )]
+    pub tabs: Vec<Place>,
+    /// Index of the active tab in `tabs`.
+    #[serde(default)]
+    pub active_tab: usize,
+}
+
+fn known_places<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Place>, D::Error> {
+    let values = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
 }
 
 struct State {
@@ -176,6 +194,17 @@ mod tests {
     }
 
     #[test]
+    fn tabs_on_unknown_pages_are_dropped() {
+        let s: Session = serde_json::from_str(
+            r#"{"workspaces":{"1":{"tabs":[{"page":"settings"},{"page":"notes","note":3}]}}}"#,
+        )
+        .unwrap();
+        let tabs = &s.workspaces[&1].tabs;
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].note, Some(3));
+    }
+
+    #[test]
     fn round_trips() {
         let mut s = Session {
             window: Some(WindowFrame {
@@ -199,6 +228,15 @@ mod tests {
                 note: Some(9),
                 expanded: vec![1, 4],
                 block: Some("jira".into()),
+                tabs: vec![
+                    Place::page(Page::Tasks),
+                    Place {
+                        page: Page::Notes,
+                        note: Some(9),
+                        task: None,
+                    },
+                ],
+                active_tab: 1,
             },
         );
         let json = serde_json::to_string(&s).unwrap();
