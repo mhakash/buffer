@@ -261,6 +261,9 @@ impl SettingsPage {
             .p_2()
             .gap_0p5()
             .bg(theme.sidebar)
+            // The modal's `overflow_hidden` clips to a rectangle, not its rounded corners: round
+            // the fill to match (modal radius minus its 1px border).
+            .rounded_l(px(11.))
             .border_r_1()
             .border_color(theme.border)
             .child(group("Buffer".into()))

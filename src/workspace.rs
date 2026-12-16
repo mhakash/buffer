@@ -1192,6 +1192,8 @@ impl Workspace {
             .id("settings-scrim")
             .absolute()
             .inset_0()
+            // The page underneath neither scrolls nor highlights under the pointer.
+            .occlude()
             .flex()
             .items_center()
             .justify_center()
