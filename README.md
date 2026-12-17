@@ -57,7 +57,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 
 **Notes**
 - Notion-style block editor over plain Markdown: edit in place, drag blocks, slash menu, tables
-- Mermaid diagrams, images (both downloadable as PNG, JPG, WebP or SVG), YAML properties and a heading outline
+- Mermaid diagrams, images (both zoomable full-window and downloadable as PNG, JPG, WebP or SVG), YAML properties and a heading outline
 - Files live in the content: upload, link or create text files, or drop them from Finder
 - Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
 - `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page

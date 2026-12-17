@@ -131,7 +131,7 @@ Task notes and notes render the same Markdown, plus:
 | `![](https://…)` | Remote image (fetched by the app) |
 | `![](file.png)`, `~/…`, `/abs/…`, `file://…` | Local image; relative paths resolve against the note's folder (`notes/` or `tasks/<id>/`) |
 
-Click a diagram, or an image on its own line, to open it full-window; click or Esc closes. Images side by side open together: ←/→ (or the side arrows) step through them, and thumbnails along the bottom jump to one. A diagram's top corner (on hover) has **Edit** (its source).
+Click a diagram, or an image on its own line, to open it full-window; a click beside it, ✕ or Esc closes. Zoom with a trackpad pinch, ⌘/Ctrl + scroll, ⌘+ / ⌘− / ⌘0 (or + − 0), the zoom buttons top right (click the % to fit again), or double-click the image (again to fit); zoomed past the window, drag or scroll to move around. Diagrams re-render as you zoom, so they stay sharp. Images side by side open together: ←/→ (or the side arrows) step through them, and thumbnails along the bottom jump to one. A diagram's top corner (on hover) has **Edit** (its source).
 
 Images and diagrams download from the full view (⤓ next to ✕), from their hover ⤓ (**Download** on a diagram), or from **Download as** in the block's ⋮⋮ menu (a row of one image, or a diagram). Pick PNG, JPG or WebP — plus SVG when the image is one (an `.svg` file or a diagram) — then where to save. A bitmap kept in its own format is saved as is; SVGs become bitmaps at 2×, and transparency turns white in a JPG. Diagrams are drawn in the current theme on their card background. The full view's copy button (⧉, a ✓ once done) puts the image on the clipboard as a PNG.
 

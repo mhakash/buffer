@@ -400,7 +400,7 @@ fn set_attr(tag: &mut String, name: &str, value: &str) {
 }
 
 /// The same SVG drawn `scale`× larger, so the full view rasterizes sharp.
-fn scale_svg(svg: &str, (w, h): (f32, f32), scale: f32) -> String {
+pub(super) fn scale_svg(svg: &str, (w, h): (f32, f32), scale: f32) -> String {
     let Some(tag_end) = svg.find('>') else {
         return svg.to_string();
     };
@@ -515,16 +515,19 @@ fn open_diagram(diagram: &Rendered, window: &mut Window, cx: &mut App) {
     let fit = (f32::from(view.width) / w)
         .min(f32::from(view.height) / h)
         .clamp(1., 2.);
-    let image = if fit > 1.05 {
+    let (image, scale) = if fit > 1.05 {
         let svg = scale_svg(&diagram.svg, diagram.size, fit);
-        Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        (image, fit)
     } else {
-        diagram.image.clone()
+        (diagram.image.clone(), 1.)
     };
     let surface = diagram_surface(cx.theme());
     let canvas = lightbox::Canvas {
         size: diagram.size,
         surface,
+        svg: diagram.svg.clone(),
+        scale,
     };
     let download = Download::svg(framed_svg(diagram, surface), DIAGRAM_NAME);
     lightbox::open(

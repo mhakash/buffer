@@ -72,6 +72,8 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Press on rendered Markdown (`markdown_view`) also starts its own selection and takes focus | take the press with `capture_any_mouse_down` + `cx.stop_propagation()` (see `render_body`) |
 | Listener for ⌘ (or any modifier) going down/up never fires | `ModifiersChangedEvent` only travels the focus path: put `.on_modifiers_changed` on the focused element, not a sibling overlay (see `RichText`) |
 | Pointer cursor over part of a text | hitboxes from `TextLayout::position_for_index` in a `canvas` prepaint, `set_cursor_style` in paint (`link_cursor` in `editor/rich/element.rs`) |
+| Trackpad pinch / ⌘-scroll zoom | `.on_pinch` (`PinchEvent.delta`, macOS `magnifyWithEvent`) and `.on_scroll` with `modifiers.platform\|control`; see `components/lightbox.rs` |
+| An image's natural size before layout | `window.use_asset::<ImgResourceLoader>` / `Image::use_render_image` → `RenderImage::size(0)` in device px; SVG ones are 2× (`render_size` is private), see `lightbox::natural_size` |
 | Focus after page switch | `Workspace::navigate` must focus something rendered (composer or workspace handle) or actions stop dispatching |
 
 ## Verifying UI
@@ -84,8 +86,8 @@ Screen recording + Accessibility are granted to the host app, so verify visual c
 | `top X Y` | owner of the topmost window at a point — check before **every** click |
 | `move PID X Y` | move that app's window (AX) |
 | `raise PID` | bring that app's window to the front (AX), e.g. when another app covers it |
-| `mouse move\|click\|rclick X Y`, `mouse drag X Y X2 Y2` | post mouse events (global points) |
-| `key text "abc"`, `key code N` | type into the focused app (36 return, 48 tab, 51 delete, 53 esc) |
+| `mouse move\|click\|dclick\|rclick X Y`, `mouse drag X Y X2 Y2` | post mouse events (global points; `dclick` sets the click count) |
+| `key text "abc"`, `key code N` | type into the focused app (36 return, 48 tab, 51 delete, 53 esc, 24 `=`); `text` doesn't reach key handlers matching `keystroke.key`: use `code` |
 | `frames IN.mov DIR t…` / `sheet OUT.png COLS imgs…` | pull frames from a recording / contact sheet |
 
 1. Launch: `(BUFFER_DATA_DIR=<scratch>/wd perl -e 'alarm 600; exec @ARGV' ./target/debug/buffer &)` — the alarm guarantees it quits.
