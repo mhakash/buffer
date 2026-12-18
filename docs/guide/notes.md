@@ -89,7 +89,7 @@ the file stays yours.
 | Esc while editing · ⇧↑/⇧↓ at a block's edge | Select the block (then ↑↓ move, ⇧↑↓ extend, Enter edits, Esc leaves) |
 | Drag inside a block (not being edited) | Select its text as shown, ⌘C copies it; a plain click edits the block |
 | Drag from one block onto another · shift-click · ⌘A twice | Select a run of blocks |
-| ⌘C ⌘X ⌘V on selected blocks | Copy / cut as Markdown, paste after; Markdown with several blocks pasted into a block splits it |
+| ⌘C ⌘X ⌘V on selected blocks | Copy / cut as Markdown, paste after; pasted into a line, Markdown that is a block of its own (several blocks, a diagram, code, table or divider; a heading, list item, quote or image into an empty line) splits it and goes in as blocks |
 | Backspace · ⌘D · ⌘⇧↑/↓ · Tab | Delete · duplicate · move up/down · nest (selected blocks, or the block being edited) |
 | ⌘Z / ⌘⇧Z | Undo / redo (typing in the open block first, then block changes) |
 | Drag ⋮⋮ | Move the block (or the whole selection); a line shows where it lands |
