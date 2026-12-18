@@ -45,6 +45,8 @@ scripts run directly (no login shell; the app already has the user's `PATH`), `p
 loads for the window and taskbar) and the version into the exe; release builds have no console
 window. Pin the app from the Start menu (right-click → Pin to taskbar); the pin survives updates.
 
+Windows-only pitfalls → [gpui.md](gpui.md#windows); driving the app in checks → [ui-checks.md](ui-checks.md#windows).
+
 ## Installing
 
 `make install` always installs to `~/Applications` (no admin needed) and removes any old
@@ -64,8 +66,9 @@ reloads the file on save, no rebuild needed; release builds embed it.
 
 ## Code
 
-Module map and conventions: [ARCHITECTURE.md](ARCHITECTURE.md). Rules for coding agents (and a
-good checklist for humans): [AGENTS.md](../AGENTS.md).
+Module map and conventions: [ARCHITECTURE.md](ARCHITECTURE.md). GPUI/kit pitfalls:
+[gpui.md](gpui.md). Checking UI changes in a test copy: [ui-checks.md](ui-checks.md). Rules for
+coding agents (and a good checklist for humans): [AGENTS.md](../AGENTS.md).
 
 ## References
 

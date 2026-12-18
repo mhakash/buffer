@@ -559,7 +559,7 @@ impl Workspace {
             .child(
                 h_flex()
                     .gap_0p5()
-                    .child(
+                    .child(title_control(
                         icon_button(
                             "toggle-sidebar",
                             if hidden {
@@ -576,14 +576,14 @@ impl Workspace {
                         )
                         .xsmall()
                         .on_click(|_, _, cx| toggle_sidebar(cx)),
-                    )
+                    ))
                     // Zero basis: the kit's bar sizes itself from its content's widths, so without
                     // it the tabs would push the date off the window.
                     .w_0()
                     .flex_1()
                     .min_w_0()
-                    .child(self.history_button(true, theme, cx))
-                    .child(self.history_button(false, theme, cx))
+                    .child(title_control(self.history_button(true, theme, cx)))
+                    .child(title_control(self.history_button(false, theme, cx)))
                     .child(self.render_tabs(theme, cx)),
             )
             .child(
@@ -923,6 +923,14 @@ fn pointer_over_title_bar(window: &Window) -> bool {
     let top = f32::from(bounds.origin.y);
     let band = f32::from(gpui_kit::component::TITLE_BAR_HEIGHT) + 6.;
     x >= left && x < left + f32::from(bounds.size.width) && y >= top - 6. && y < top + band
+}
+
+/// Wraps a control placed in the title bar so presses on it are its own. The kit's bar is a
+/// window drag area, and on Windows GPUI reports the whole bar as caption to the OS, controls
+/// on it included: a press would start moving the window and its release never arrive, so the
+/// control's click is lost. An occluding wrapper hides the drag area beneath it.
+pub(crate) fn title_control(control: impl IntoElement) -> gpui_kit::Div {
+    div().flex_none().occlude().child(control)
 }
 
 fn toggle_sidebar(cx: &mut gpui_kit::App) {

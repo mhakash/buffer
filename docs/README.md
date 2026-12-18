@@ -6,7 +6,9 @@
 | [`guide/`](guide/) | Users | How each feature behaves: inputs, keys, settings, files on disk |
 | [`development.md`](development.md) | Builders | Commands, installing, themes, references |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Contributors | Module map, conventions, persistence rules, recipes (Add a page) |
-| [`../AGENTS.md`](../AGENTS.md) | Coding agents | How to change code safely: done criteria, GPUI gotchas, UI checks |
+| [`gpui.md`](gpui.md) | Contributors | GPUI/kit pitfalls and their fixes, Windows ones included |
+| [`ui-checks.md`](ui-checks.md) | Contributors, agents | Driving a test copy of the app to check UI changes (macOS, Windows) |
+| [`../AGENTS.md`](../AGENTS.md) | Coding agents | The essentials: commands, done criteria, delivery rules, what to read first |
 
 ## Where a change goes
 
@@ -18,7 +20,8 @@
 | A data file or its format | `guide/data.md` (what it holds) + `ARCHITECTURE.md` → Persistence (rules for code) |
 | A build/install step or a `make` target | `development.md`; README **Install** / **Development** only if the everyday commands change |
 | A module, folder or convention | `ARCHITECTURE.md` |
-| A GPUI/kit pitfall | `AGENTS.md` → gotchas |
+| A GPUI/kit pitfall | `gpui.md` |
+| A UI-check tool or step | `ui-checks.md` |
 | A whole new area (a page) | New `guide/<area>.md` + a row in README **Documentation** and in this file's table |
 
 ## Writing rules

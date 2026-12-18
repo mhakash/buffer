@@ -303,7 +303,7 @@ impl Workspace {
                     .track_scroll(&self.tab_scroll)
                     .children(tabs),
             )
-            .child(new_tab)
+            .child(super::title_control(new_tab))
             .into_any_element()
     }
 
@@ -376,8 +376,12 @@ impl Workspace {
                     }
                 },
             ))
-            // Take the press, so the title bar doesn't start moving the window.
+            // Take the press, so the title bar doesn't start moving the window (on Windows the
+            // bar's drag area beneath must be hidden too, see `title_control`)...
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .occlude()
+            // ...which hides the root's drop target as well.
+            .on_drop::<TabDrag>(cx.listener(|this, _, _, cx| this.end_tab_drag(cx)))
             .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| this.close_tab(ix, window, cx)),
