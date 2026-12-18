@@ -16,7 +16,7 @@ use std::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Sizable,
-    button::{Button, ButtonRounded, ButtonVariants},
+    button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
     menu::{DropdownMenu, PopupMenuItem},
@@ -213,7 +213,7 @@ fn render_control(
             Button::new(("blk-ctl", id))
                 .ghost()
                 .small()
-                .rounded(ButtonRounded::Size(px(999.)))
+                .rounded(crate::components::CONTROL)
                 .disabled(!ctx.enabled || options.is_empty())
                 .child(
                     h_flex()
@@ -247,7 +247,7 @@ fn render_control(
             let (ty, config, action) = (ctx.ty.clone(), ctx.config.clone(), control.name.clone());
             Button::new(("blk-ctl", id))
                 .small()
-                .rounded(ButtonRounded::Size(px(999.)))
+                .rounded(crate::components::CONTROL)
                 .label(control.title().to_string())
                 .disabled(!ctx.enabled || ctx.running)
                 .on_click(move |_, _, cx| {

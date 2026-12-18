@@ -4,15 +4,17 @@ use gpui_kit::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Selectable, Sizable,
+        Icon, Selectable, Sizable, Theme,
         button::{Button, ButtonRounded, ButtonVariants},
+        h_flex,
         tag::Tag,
     },
 };
 
-const PILL: ButtonRounded = ButtonRounded::Size(px(999.));
+/// Radius of small controls: chips and icon buttons (`themes/buffer.json` `radius` is 8).
+pub const CONTROL: ButtonRounded = ButtonRounded::Size(px(8.));
 
-/// Flat, selectable pill with an optional colored dot.
+/// Flat, selectable chip with an optional colored dot.
 pub fn chip(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -22,7 +24,7 @@ pub fn chip(
     Button::new(id)
         .ghost()
         .small()
-        .rounded(PILL)
+        .rounded(CONTROL)
         .selected(selected)
         .when_some(dot, |this, color| {
             this.child(div().size_2().rounded_full().bg(color))
@@ -30,7 +32,7 @@ pub fn chip(
         .child(label.into())
 }
 
-/// Round, icon-only ghost button for row actions.
+/// Icon-only ghost button for row actions.
 pub fn icon_button(
     id: impl Into<ElementId>,
     name: IconName,
@@ -40,15 +42,21 @@ pub fn icon_button(
     Button::new(id)
         .ghost()
         .small()
-        .rounded(PILL)
+        .rounded(CONTROL)
         .icon(Icon::new(name).text_color(color))
         .tooltip(tooltip)
 }
 
-/// Tinted, non-interactive pill for a category or status (data-driven `color`).
-pub fn category_tag(label: impl Into<SharedString>, color: Hsla) -> Tag {
-    let bg = color.opacity(0.15);
-    Tag::custom(bg, color, bg)
-        .rounded_full()
-        .child(label.into())
+/// Non-interactive tag for a category or status: neutral surface, the data-driven `color` only
+/// on its dot.
+pub fn category_tag(label: impl Into<SharedString>, color: Hsla, theme: &Theme) -> Tag {
+    Tag::custom(theme.secondary, theme.foreground, theme.border)
+        .rounded(px(6.))
+        .px_2()
+        .child(
+            h_flex()
+                .gap_1()
+                .child(div().flex_none().size_1p5().rounded_full().bg(color))
+                .child(label.into()),
+        )
 }

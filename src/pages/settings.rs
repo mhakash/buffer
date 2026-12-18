@@ -3,7 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Theme,
-    button::{Button, ButtonRounded, ButtonVariants},
+    button::{Button, ButtonVariants},
     h_flex,
     input::{Input, InputEvent, InputState},
     switch::Switch,
@@ -246,7 +246,7 @@ impl SettingsPage {
                         .small()
                         .flex_none()
                         .text_color(if active {
-                            theme.primary
+                            theme.foreground
                         } else {
                             theme.muted_foreground
                         }),
@@ -326,8 +326,8 @@ impl SettingsPage {
                 theme,
             ))
             .child(row(
-                "Ambient motion",
-                Some("Drifting glow and breathing indicators. Turn off to save battery."),
+                "Live indicators",
+                Some("Pulse the running timer and blocks while they run"),
                 Switch::new("ambient")
                     .checked(prefs::get(cx).ambient)
                     .on_click(|checked: &bool, _, cx| {
@@ -405,7 +405,7 @@ impl SettingsPage {
                     .xsmall()
                     .flex_none()
                     .text_color(if is_active {
-                        theme.primary
+                        theme.foreground
                     } else {
                         theme.muted_foreground
                     }),
@@ -457,7 +457,7 @@ impl SettingsPage {
                         Button::new("open-workspace-folder")
                             .secondary()
                             .small()
-                            .rounded(ButtonRounded::Size(px(999.)))
+                            .rounded(crate::components::CONTROL)
                             .icon(IconName::FolderPlus)
                             .label("Open folder…")
                             .on_click(|_, _, cx| workspaces::prompt_open_folder(cx)),
@@ -498,7 +498,7 @@ impl SettingsPage {
                 Button::new("reveal-data")
                     .secondary()
                     .small()
-                    .rounded(ButtonRounded::Size(px(999.)))
+                    .rounded(crate::components::CONTROL)
                     .label(crate::actions::SHOW_IN_FOLDER)
                     .on_click(move |_, _, cx| {
                         let _ = std::fs::create_dir_all(&data_dir);
@@ -740,7 +740,7 @@ impl SettingsPage {
                         Button::new("vault-save")
                             .secondary()
                             .small()
-                            .rounded(ButtonRounded::Size(px(999.)))
+                            .rounded(crate::components::CONTROL)
                             .label("Save")
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.save_vault_item(window, cx)),
@@ -889,7 +889,7 @@ impl Render for SettingsPage {
                             .child(
                                 div()
                                     .text_2xl()
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .child(section.label()),
                             )
                             .child(

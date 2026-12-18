@@ -17,7 +17,7 @@ menu; categories toggle, pick several).
 ## The list
 
 Hover a task for actions: drag the handle to reorder within a priority group (preview while
-dragging; saved on release), status and priority menus, edit, delete (Undo pill stays 8 s).
+dragging; saved on release), status and priority menus, edit, delete (Undo button stays 8 s).
 Every delete/remove ✕ (tasks, categories, properties) opens a confirmation dialog first.
 Tick the checkbox to complete (row slides out, a toast cheers you on); Done groups by day.
 

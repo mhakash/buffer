@@ -34,7 +34,7 @@ use crate::{
 
 const LIST_W: f32 = 260.;
 const FORM_W: f32 = 760.;
-const PILL: ButtonRounded = ButtonRounded::Size(px(999.));
+const PILL: ButtonRounded = crate::components::CONTROL;
 
 pub struct BlocksPage {
     /// Saved block type being edited (`None` with a draft = a new, unsaved one).
@@ -525,7 +525,7 @@ impl BlocksPage {
             .child(
                 div()
                     .text_base()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .child("Blocks"),
             )
             .when(!types.is_empty(), |this| {
@@ -939,7 +939,12 @@ impl BlocksPage {
                                     .large()
                                     .text_color(theme.chart_1),
                             )
-                            .child(div().text_2xl().font_weight(FontWeight::BOLD).child(title)),
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(title),
+                            ),
                     )
                     .child(
                         div()

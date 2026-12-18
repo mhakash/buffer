@@ -242,7 +242,7 @@ impl BlockEditor {
                         .when(!left, |d| d.right(px(-GAP / 2. - 1.5)))
                         .w(px(3.))
                         .rounded_full()
-                        .bg(theme.primary)
+                        .bg(theme.ring)
                 };
                 let picture = img(source)
                     .object_fit(ObjectFit::Contain)
@@ -289,7 +289,7 @@ impl BlockEditor {
                                 .right(px(-3.))
                                 .rounded_xl()
                                 .border_2()
-                                .border_color(theme.primary),
+                                .border_color(theme.ring),
                         )
                     })
                     .when_some(download, |d, download| {

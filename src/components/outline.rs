@@ -124,7 +124,7 @@ impl Outline {
                                 .truncate()
                                 .cursor_pointer()
                                 .text_color(if ix == active {
-                                    theme.primary
+                                    theme.ring
                                 } else {
                                     theme.popover_foreground
                                 })
@@ -153,7 +153,7 @@ impl Outline {
                         _ => 7.,
                     };
                     div().w(px(w)).h(px(2.)).rounded_full().bg(if ix == active {
-                        theme.primary
+                        theme.ring
                     } else {
                         theme.muted_foreground.opacity(0.45)
                     })

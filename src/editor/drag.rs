@@ -54,7 +54,7 @@ impl Render for DragPreview {
             .rounded_lg()
             .bg(theme.popover)
             .border_1()
-            .border_color(theme.primary.opacity(0.45))
+            .border_color(theme.ring.opacity(0.45))
             .text_sm()
             .opacity(0.92)
             .child(
@@ -221,7 +221,7 @@ impl BlockEditor {
             .right_0()
             .h(px(2.))
             .rounded_full()
-            .bg(theme.primary)
+            .bg(theme.ring)
             .into_any_element()
     }
 }

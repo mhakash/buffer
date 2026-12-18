@@ -34,17 +34,17 @@ const MARKER_W: f32 = 24.;
 fn metrics(kind: &Kind, compact: bool) -> (f32, FontWeight, f32) {
     if compact {
         return match kind {
-            Kind::Heading(1) => (18., FontWeight::BOLD, 26.),
-            Kind::Heading(2) => (16., FontWeight::BOLD, 24.),
-            Kind::Heading(_) => (15., FontWeight::SEMIBOLD, 22.),
+            Kind::Heading(1) => (18., FontWeight::SEMIBOLD, 26.),
+            Kind::Heading(2) => (16., FontWeight::SEMIBOLD, 24.),
+            Kind::Heading(_) => (15., FontWeight::MEDIUM, 22.),
             Kind::Code(_) | Kind::Raw => (13., FontWeight::NORMAL, 19.),
             _ => (14., FontWeight::NORMAL, 22.),
         };
     }
     match kind {
-        Kind::Heading(1) => (26., FontWeight::BOLD, 34.),
-        Kind::Heading(2) => (21., FontWeight::BOLD, 29.),
-        Kind::Heading(_) => (18., FontWeight::SEMIBOLD, 26.),
+        Kind::Heading(1) => (26., FontWeight::SEMIBOLD, 34.),
+        Kind::Heading(2) => (21., FontWeight::SEMIBOLD, 29.),
+        Kind::Heading(_) => (18., FontWeight::MEDIUM, 26.),
         Kind::Code(_) | Kind::Raw => (14., FontWeight::NORMAL, 21.),
         _ => (16., FontWeight::NORMAL, 26.),
     }
@@ -216,7 +216,7 @@ impl BlockEditor {
         }
         .rounded_md()
         .when(selected && !self.rings_selection(ix), |d| {
-            d.bg(theme.primary.opacity(0.14))
+            d.bg(theme.ring.opacity(0.14))
         });
 
         let handle_top = above
@@ -353,7 +353,7 @@ impl BlockEditor {
                             .right(px(-3.))
                             .rounded_2xl()
                             .border_2()
-                            .border_color(theme.primary),
+                            .border_color(theme.ring),
                     )
                 })
                 .when(kind.is_diagram(), |d| {

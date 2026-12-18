@@ -75,7 +75,7 @@ impl Render for TabDragPreview {
             .child(
                 Icon::new(self.0.icon.clone())
                     .xsmall()
-                    .text_color(theme.primary),
+                    .text_color(theme.ring),
             )
             .child(div().min_w_0().truncate().child(self.0.title.clone()))
     }
@@ -392,7 +392,7 @@ impl Workspace {
                 }),
             )
             .child(Icon::new(icon).xsmall().flex_none().text_color(if active {
-                theme.primary
+                theme.foreground
             } else {
                 theme.muted_foreground
             }))

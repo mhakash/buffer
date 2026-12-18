@@ -1,4 +1,4 @@
-//! Root view of the main window: ambient backdrop, title bar, sidebar and the active page.
+//! Root view of the main window: title bar, sidebar and the active page.
 
 mod tabs;
 
@@ -24,7 +24,7 @@ use crate::{
         NewWorkspace, NextTab, OpenNote, PreviousTab, SearchNotes, ShowBlocks, ShowFocus,
         ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
-    components::{aurora::Aurora, fx, icon_button, lightbox},
+    components::{fx, icon_button, lightbox},
     focus::FocusTimer,
     history::{History, Place},
     notes::{IndexChanged, NoteId, NoteStore},
@@ -598,7 +598,7 @@ impl Workspace {
                     .child(div().size_1().rounded_full().bg(theme.muted_foreground))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.foreground)
                             .child(prefs::fmt_time(cx, now)),
                     ),
@@ -644,9 +644,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .size(px(20.))
-            .rounded(px(5.))
-            .bg(fx::brand_gradient(theme, 150.))
-            .child(fx::logo(12., theme.primary_foreground));
+            .child(fx::logo(16., theme.foreground));
         let name = workspaces::get(cx).active().name.clone();
         let mut header = SidebarHeader::new();
         header.interactivity().element_id = Some("workspace-switcher".into());
@@ -664,7 +662,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .child(name),
             )
             .child(
@@ -725,12 +723,12 @@ impl Workspace {
                 let timer = self.timer.read(cx);
                 let running = timer.is_running();
                 timer.is_active().then(|| {
-                    let dot = div().size_1p5().rounded_full().bg(theme.chart_3);
+                    let dot = div().size_1p5().rounded_full().bg(theme.ring);
                     h_flex()
                         .gap_1p5()
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.chart_3)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.ring)
                         .child(fx::pulse(dot, "timer-dot", ambient && running, 0.25))
                         .child(timer.clock())
                         .into_any_element()
@@ -811,7 +809,7 @@ impl Workspace {
                             .w(px(2.))
                             .h_full()
                             .rounded_full()
-                            .bg(theme.primary.opacity(0.35))
+                            .bg(theme.ring.opacity(0.35))
                             .opacity(0.)
                             .group_hover("sidebar-resize", |s| s.opacity(1.)),
                     )
@@ -865,7 +863,7 @@ fn nav_row(
                 .items_center()
                 .justify_center()
                 .child(Icon::new(icon).small().text_color(if active {
-                    theme.primary
+                    theme.foreground
                 } else {
                     theme.muted_foreground
                 })),
@@ -952,17 +950,14 @@ fn sidebar_space(cx: &gpui_kit::App) -> f32 {
     }
 }
 
-/// Window root: the drifting backdrop and the workspace as sibling views. `Workspace` is cached,
-/// so a backdrop frame re-renders only `Aurora` and replays the workspace's last paint.
+/// Window root: the background, the cached `Workspace` view and the dialog scrim.
 pub struct Shell {
-    aurora: Entity<Aurora>,
     workspace: Entity<Workspace>,
 }
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            aurora: cx.new(|_| Aurora::default()),
             workspace: cx.new(|cx| Workspace::new(window, cx)),
         }
     }
@@ -979,7 +974,6 @@ impl Render for Shell {
             .relative()
             .size_full()
             .bg(theme.background)
-            .child(self.aurora.clone().cached(layer()))
             .child(self.workspace.clone().cached(layer()))
             // Our own dim layer under kit dialogs: the kit's backdrop can't fade (it paints in a
             // deferred pass), so theme `overlay` is transparent and this fades instead.

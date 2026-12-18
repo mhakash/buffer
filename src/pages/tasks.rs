@@ -4,7 +4,7 @@ use chrono::{DateTime, Datelike, Local, NaiveDate, Utc};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Sizable, Theme,
-    button::{Button, ButtonRounded, ButtonVariants},
+    button::{Button, ButtonVariants},
     checkbox::Checkbox,
     h_flex,
     input::{Escape, Input, InputEvent, InputState},
@@ -97,7 +97,7 @@ impl Render for TaskDragPreview {
             .rounded_xl()
             .bg(theme.group_box)
             .border_2()
-            .border_color(theme.primary.opacity(0.45))
+            .border_color(theme.ring.opacity(0.45))
             .shadow_lg()
             .child(
                 Icon::new(IconName::GripVertical)
@@ -116,7 +116,7 @@ impl Render for TaskDragPreview {
             .children(
                 self.categories
                     .iter()
-                    .map(|(name, color)| category_tag(name.clone(), hex(*color))),
+                    .map(|(name, color)| category_tag(name.clone(), hex(*color), &theme)),
             )
     }
 }
@@ -314,13 +314,10 @@ impl TasksPage {
         let today = Local::now().date_naive();
         let n = by_day.get(&today).copied().unwrap_or(0);
         let open = self.store.read(cx).open_count();
-        let message = match (n, open) {
-            (_, 0) => "Everything's done. Take a breath — you earned it.".to_string(),
-            (1, _) => "First one down. Momentum!".to_string(),
-            (3, _) => "Hat trick — three done today.".to_string(),
-            (5, _) => "Five today. You're on fire.".to_string(),
-            (10, _) => "Ten today?! Legendary.".to_string(),
-            (n, _) => format!("Nice! {n} done today."),
+        let message = if open == 0 {
+            "All tasks done".to_string()
+        } else {
+            format!("{n} done today")
         };
         let nonce = self.toast.as_ref().map_or(1, |(n, _)| n + 1);
         self.toast = Some((nonce, message.into()));
@@ -477,7 +474,12 @@ impl TasksPage {
         };
         h_flex()
             .gap_3()
-            .child(div().text_xl().font_weight(FontWeight::BOLD).child("Tasks"))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Tasks"),
+            )
             .child(
                 div()
                     .text_sm()
@@ -514,13 +516,13 @@ impl TasksPage {
             .gap_2()
             .px_4()
             .py_2()
-            .rounded_full()
-            .bg(fx::brand_gradient(theme, 90.))
-            .shadow(fx::glow(theme.chart_1.opacity(0.4), 20., 0.))
+            .rounded(px(10.))
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.border)
             .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.primary_foreground)
-            .child(fx::logo(14., theme.primary_foreground))
+            .text_color(theme.popover_foreground)
+            .child(Icon::new(IconName::Check).small().text_color(theme.success))
             .child(message);
         Some(
             h_flex()
@@ -550,7 +552,7 @@ impl TasksPage {
             Button::new("draft-priority")
                 .ghost()
                 .small()
-                .rounded(ButtonRounded::Size(px(999.)))
+                .rounded(crate::components::CONTROL)
                 .child(
                     h_flex()
                         .gap_1p5()
@@ -592,7 +594,7 @@ impl TasksPage {
         let category_picker = Button::new("draft-categories")
             .ghost()
             .small()
-            .rounded(ButtonRounded::Size(px(999.)))
+            .rounded(crate::components::CONTROL)
             .map(|b| match (category_label, category_color) {
                 (Some(label), Some(color)) => b.child(
                     h_flex()
@@ -638,12 +640,9 @@ impl TasksPage {
             .bg(theme.group_box)
             .border_1()
             .border_color(if editing || focused {
-                theme.primary.opacity(0.55)
+                theme.ring.opacity(0.55)
             } else {
                 theme.border
-            })
-            .when(focused, |this| {
-                this.shadow(fx::glow(theme.primary.opacity(0.22), 28., 0.))
             })
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.cancel_edit(window, cx)))
             .child(
@@ -654,7 +653,7 @@ impl TasksPage {
                 })
                 .small()
                 .text_color(if editing || focused {
-                    theme.primary
+                    theme.ring
                 } else {
                     theme.muted_foreground
                 }),
@@ -671,7 +670,7 @@ impl TasksPage {
                 Button::new("composer-submit")
                     .primary()
                     .small()
-                    .rounded(ButtonRounded::Size(px(999.)))
+                    .rounded(crate::components::CONTROL)
                     .label(if editing { "Save" } else { "Add" })
                     .disabled(!has_text)
                     .when(editing, |b| b.tooltip("Enter to save  ·  Esc to cancel"))
@@ -698,13 +697,13 @@ impl TasksPage {
                     .gap_2()
                     .pl_3()
                     .pr_2()
-                    .rounded_full()
+                    .rounded(px(8.))
                     .cursor_pointer()
                     .text_sm()
                     .when(active, |this| {
                         this.bg(theme.secondary_active)
                             .text_color(theme.foreground)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                     })
                     .when(!active, |this| {
                         this.text_color(theme.muted_foreground)
@@ -713,16 +712,12 @@ impl TasksPage {
                     .child(label)
                     .child(
                         div()
-                            .min_w(px(20.))
-                            .px_1p5()
-                            .rounded_full()
+                            .min_w(px(16.))
                             .text_xs()
                             .text_center()
-                            .when(active, |this| {
-                                this.bg(theme.primary.opacity(0.16))
-                                    .text_color(theme.primary)
-                            })
-                            .when(!active, |this| this.bg(theme.secondary))
+                            .font_weight(FontWeight::NORMAL)
+                            .font_features(fx::tabular())
+                            .text_color(theme.muted_foreground)
                             .child(count.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -834,7 +829,9 @@ impl TasksPage {
         let theme = cx.theme().clone();
         if tasks.is_empty() {
             let (glyph, message) = match (self.view, self.filter.is_some()) {
-                (Status::Todo, false) => (None, "All clear. Add something above when it comes up."),
+                (Status::Todo, false) => {
+                    (None, "Nothing open. Add a task above when one comes up.")
+                }
                 (Status::Todo, true) => (Some(IconName::Sun), "Nothing open in this category."),
                 (Status::FollowUp, _) => (
                     Some(IconName::Hourglass),
@@ -845,20 +842,13 @@ impl TasksPage {
                     "Completed tasks will show up here.",
                 ),
             };
-            let glyph = match glyph {
+            let badge = match glyph {
                 Some(icon) => Icon::new(icon)
-                    .text_color(theme.primary_foreground)
-                    .size_8()
+                    .text_color(theme.muted_foreground)
+                    .size_6()
                     .into_any_element(),
-                None => fx::logo(30., theme.primary_foreground).into_any_element(),
+                None => fx::logo(24., theme.muted_foreground).into_any_element(),
             };
-            let badge = h_flex()
-                .justify_center()
-                .size(px(72.))
-                .rounded_full()
-                .bg(fx::brand_gradient(&theme, 135.))
-                .shadow(fx::glow(theme.chart_1.opacity(0.4), 36., 0.))
-                .child(glyph);
             return v_flex()
                 .items_center()
                 .justify_center()
@@ -914,23 +904,16 @@ impl TasksPage {
                             .px_3()
                             .pb_1()
                             .text_xs()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.muted_foreground)
                             .when_some(section.color, |this, color| {
-                                this.child(
-                                    div().size_2().rounded_full().bg(color).shadow(fx::glow(
-                                        color.opacity(0.7),
-                                        8.,
-                                        0.,
-                                    )),
-                                )
+                                this.child(div().size_2().rounded_full().bg(color))
                             })
-                            .child(section.title.to_uppercase())
+                            .child(section.title.clone())
                             .child(
                                 div()
-                                    .px_1p5()
-                                    .rounded_full()
-                                    .bg(theme.secondary)
+                                    .font_weight(FontWeight::NORMAL)
+                                    .font_features(fx::tabular())
                                     .child(section.tasks.len().to_string()),
                             )
                             .child(div().flex_1().h(px(1.)).ml_2().bg(theme.border)),
@@ -965,7 +948,6 @@ impl TasksPage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let ambient = fx::ambient(cx);
         let id = task.id;
         let done = task.is_done();
         let completing = self.completing.contains(&id);
@@ -998,14 +980,7 @@ impl TasksPage {
             .w(px(3.))
             .h(px(18.))
             .rounded_full()
-            .bg(stripe_color)
-            .shadow(fx::glow(stripe_color.opacity(0.6), 8., 0.));
-        let stripe = fx::pulse(
-            stripe,
-            ("urgent-pulse", id),
-            ambient && !done && priority == Priority::Urgent,
-            0.35,
-        );
+            .bg(stripe_color);
 
         let actions = h_flex()
             .flex_none()
@@ -1245,7 +1220,8 @@ impl TasksPage {
                         .overflow_hidden()
                         .gap_1p5()
                         .children(categories.iter().take(2).map(|category| {
-                            category_tag(category.name.clone(), hex(category.color)).flex_none()
+                            category_tag(category.name.clone(), hex(category.color), &theme)
+                                .flex_none()
                         }))
                         .when(categories.len() > 2, |this| {
                             let rest = categories[2..]
@@ -1381,11 +1357,11 @@ impl Render for TasksPage {
                             .id("undo-delete")
                             .px_3()
                             .py_0p5()
-                            .rounded_full()
+                            .rounded(px(8.))
                             .cursor_pointer()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.primary)
-                            .hover(|s| s.bg(theme.primary.opacity(0.12)))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.ring)
+                            .hover(|s| s.bg(theme.ring.opacity(0.12)))
                             .child("Undo")
                             .on_click(cx.listener(|this, _, _, cx| this.undo_delete(cx))),
                     );
@@ -1409,7 +1385,7 @@ pub fn status_icon(status: Status) -> IconName {
 
 pub fn status_color(status: Status, theme: &Theme) -> Hsla {
     match status {
-        Status::Todo => theme.primary,
+        Status::Todo => theme.ring,
         Status::FollowUp => theme.warning,
         Status::Done => theme.success,
     }

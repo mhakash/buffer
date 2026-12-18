@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Sizable,
-    button::{Button, ButtonRounded},
+    button::Button,
     h_flex,
     text::{
         MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView,
@@ -403,7 +403,7 @@ impl MarkdownPlugin for BlockPlugin {
                 .child(
                     Button::new(("block-allow", id))
                         .small()
-                        .rounded(ButtonRounded::Size(px(999.)))
+                        .rounded(crate::components::CONTROL)
                         .label("Allow…")
                         .on_click(|_, window, cx| {
                             cx.stop_propagation();

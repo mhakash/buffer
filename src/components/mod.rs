@@ -1,7 +1,6 @@
 //! Thin wrappers over gpui-kit components that pin the app's look, plus visual effects.
 
 mod assets;
-pub mod aurora;
 mod block_controls;
 mod chip;
 pub mod confirm;
@@ -18,7 +17,7 @@ mod property;
 
 pub use assets::Assets;
 pub use block_controls::{BlockHost, preview_controls};
-pub use chip::{category_tag, chip, icon_button};
+pub use chip::{CONTROL, category_tag, chip, icon_button};
 pub use diagram::{diagram_download, open_mermaid};
 pub use download::Download;
 pub use drag_scroll::DragScroll;

@@ -265,7 +265,7 @@ fn format_bar(
     at: Point<Pixels>,
     theme: &Theme,
 ) -> AnyElement {
-    let (hover, lit, muted) = (theme.secondary, theme.primary, theme.muted_foreground);
+    let (hover, lit, muted) = (theme.secondary, theme.ring, theme.muted_foreground);
     let button = |format: Format, tip: &'static str, active: bool| {
         let state = state.clone();
         let glyph = match format {
@@ -613,17 +613,17 @@ fn highlights(
             fonts.push((range.clone(), theme.mono_font_family.clone()));
         }
         if marks.mention {
-            h.color = Some(theme.primary);
+            h.color = Some(theme.link);
             h.font_weight = Some(if marks.bold {
                 FontWeight::BOLD
             } else {
                 FontWeight::MEDIUM
             });
         } else if marks.link {
-            h.color = Some(theme.primary);
+            h.color = Some(theme.link);
             h.underline = Some(UnderlineStyle {
                 thickness: px(1.),
-                color: Some(theme.primary.opacity(0.4)),
+                color: Some(theme.link.opacity(0.4)),
                 wavy: false,
             });
         }

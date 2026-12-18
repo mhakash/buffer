@@ -60,8 +60,8 @@ at the bottom of the Settings nav and in the app's Info.plist.
 
 ## Themes
 
-Colors, radius and fonts live in `themes/buffer.json` (gpui-kit theme format); `chart.1`–`chart.5`
-drive the brand gradient, glows and the ambient backdrop. In debug builds the running app
+Colors, radius and fonts live in `themes/buffer.json` (gpui-kit theme format); `ring` is the one
+accent; `chart.1`–`chart.5` are the Mermaid diagram palette. In debug builds the running app
 reloads the file on save, no rebuild needed; release builds embed it.
 
 ## Code

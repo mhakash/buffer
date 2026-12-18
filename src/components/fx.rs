@@ -1,29 +1,18 @@
-//! Visual effects: ambient glow, gradients, progress ring, entrance animations.
+//! Motion and drawn marks: the logo, progress ring and bar, entrance animations, live pulses.
 //!
-//! Colors come from the theme's `chart.1`–`chart.5` slots (`themes/buffer.json`), so the whole
-//! look follows the palette. Every animation goes through `with_animation`/`with_spring`, which
-//! honour `App::reduce_motion`.
+//! Colors come from the theme (`themes/buffer.json`); the accent is `theme.ring`. Every
+//! animation goes through `with_animation`/`with_spring`, which honour `App::reduce_motion`.
 
 use std::{f32::consts::TAU, time::Duration};
 
-use gpui_kit::component::{ActiveTheme, Theme};
+use gpui_kit::component::Theme;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, Background, BoxShadow, Div, ElementId, Hsla,
-    IntoElement, ParentElement, PathBuilder, SpringAnimation, SpringConfig, Styled, canvas, div,
-    ease_out_quint, linear_color_stop, linear_gradient, point, px,
+    Animation, AnimationExt, AnyElement, App, Div, ElementId, Hsla, IntoElement, ParentElement,
+    PathBuilder, SpringAnimation, SpringConfig, Styled, canvas, div, ease_out_quint, point, px,
 };
 
-/// Snappy, slightly bouncy spring for UI that tracks state (indicators, rings, bars).
-pub const SPRING: SpringConfig = SpringConfig::new(220., 22., 1.);
-
-/// The brand gradient (chart.1 → chart.3) at `angle` degrees.
-pub fn brand_gradient(theme: &Theme, angle: f32) -> Background {
-    linear_gradient(
-        angle,
-        linear_color_stop(theme.chart_1, 0.),
-        linear_color_stop(theme.chart_3, 1.),
-    )
-}
+/// Critically damped spring for UI that tracks state (indicators, rings, bars): no overshoot.
+pub const SPRING: SpringConfig = SpringConfig::new(220., 30., 1.);
 
 /// The Buffer mark: the app icon's 2x2 tile grid (`scripts/make_icon.swift`), `size` px square,
 /// one solid tile and three faded ones in `color`.
@@ -45,26 +34,6 @@ pub fn logo(size: f32, color: Hsla) -> Div {
         .child(div().flex().gap(gap).child(tile(false)).child(tile(false)))
 }
 
-/// A faint wash of the brand gradient for large surfaces.
-pub fn wash(theme: &Theme, strength: f32) -> Background {
-    linear_gradient(
-        135.,
-        linear_color_stop(theme.chart_1.opacity(strength), 0.),
-        linear_color_stop(theme.chart_2.opacity(strength * 0.5), 1.),
-    )
-}
-
-/// Soft colored glow around an element (box-shadow with a large blur).
-pub fn glow(color: Hsla, blur: f32, spread: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
-    }]
-}
-
 /// Whether ambient (looping) motion should run: the user's setting, and only while the window is
 /// focused — every looping frame re-renders its view, so a window in the background stays still.
 pub fn ambient(cx: &App) -> bool {
@@ -84,43 +53,6 @@ impl gpui_kit::Global for WindowActive {}
 /// window buttons, title-bar drag and double-click miss most presses.
 pub struct TitleBarHovered(pub bool);
 impl gpui_kit::Global for TitleBarHovered {}
-
-/// Full-window layer of slowly drifting colored light, drawn at `seconds` of drift
-/// (`components::aurora::Aurora` advances it).
-pub fn aurora(seconds: f32, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let strength = if theme.is_dark() { 0.30 } else { 0.22 };
-    // (color, anchor x/y as fraction of window, drift radius px, phase offset)
-    let blobs = [
-        (theme.chart_1, 0.18, 0.12, 60., 0.0),
-        (theme.chart_2, 0.88, 0.30, 80., 0.33),
-        (theme.chart_3, 0.55, 0.95, 70., 0.66),
-    ];
-    div()
-        .absolute()
-        .inset_0()
-        .size_full()
-        .overflow_hidden()
-        .children(
-            blobs
-                .into_iter()
-                .enumerate()
-                .map(|(ix, (color, ax, ay, drift, phase))| {
-                    let period = (28 + ix * 7) as f32;
-                    let a = (seconds / period + phase) * TAU;
-                    div()
-                        .absolute()
-                        .left(gpui_kit::relative(ax))
-                        .top(gpui_kit::relative(ay))
-                        .ml(px(a.cos() * drift))
-                        .mt(px((a * 2.).sin() * drift * 0.6))
-                        .size(px(8.))
-                        .rounded_full()
-                        .shadow(glow(color.opacity(strength), 260., 170.))
-                }),
-        )
-        .into_any_element()
-}
 
 /// Easing for the `ix`-th item of a staggered list: waits, then eases out.
 pub fn stagger(ix: usize) -> (Duration, impl Fn(f32) -> f32) {
@@ -147,13 +79,13 @@ pub fn enter<E: IntoElement + Styled + 'static>(
     })
 }
 
-/// Circular progress: a track plus a `from`→`to` gradient arc. `progress` springs to new values.
+/// Circular progress: a track plus a `color` arc. `progress` springs to new values.
 pub fn ring(
     id: impl Into<ElementId>,
     progress: f32,
     diameter: f32,
     stroke: f32,
-    (from, to): (Hsla, Hsla),
+    color: Hsla,
     theme: &Theme,
 ) -> impl IntoElement {
     let track = theme.muted_foreground.opacity(0.14);
@@ -162,11 +94,11 @@ pub fn ring(
         SpringAnimation::new(SPRING)
             .to(progress.clamp(0., 1.))
             .from(0.),
-        move |el, value| el.child(ring_canvas(value, stroke, track, from, to)),
+        move |el, value| el.child(ring_canvas(value, stroke, track, color)),
     )
 }
 
-fn ring_canvas(value: f32, stroke: f32, track: Hsla, from: Hsla, to: Hsla) -> impl IntoElement {
+fn ring_canvas(value: f32, stroke: f32, track: Hsla, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -192,14 +124,7 @@ fn ring_canvas(value: f32, stroke: f32, track: Hsla, from: Hsla, to: Hsla) -> im
                 arc.move_to(at(0.));
                 arc.arc_to(radii, px(0.), value > 0.5, true, at(value));
                 if let Ok(path) = arc.build() {
-                    window.paint_path(
-                        path,
-                        linear_gradient(
-                            135.,
-                            linear_color_stop(from, 0.),
-                            linear_color_stop(to, 1.),
-                        ),
-                    );
+                    window.paint_path(path, color);
                 }
                 // Rounded cap at the head of the arc.
                 let head = at(value);
@@ -210,7 +135,7 @@ fn ring_canvas(value: f32, stroke: f32, track: Hsla, from: Hsla, to: Hsla) -> im
                             point(head.x - cap / 2., head.y - cap / 2.),
                             gpui_kit::size(cap, cap),
                         ),
-                        to,
+                        color,
                     )
                     .corner_radii(cap / 2.),
                 );
@@ -221,7 +146,7 @@ fn ring_canvas(value: f32, stroke: f32, track: Hsla, from: Hsla, to: Hsla) -> im
                             point(start.x - cap / 2., start.y - cap / 2.),
                             gpui_kit::size(cap, cap),
                         ),
-                        from,
+                        color,
                     )
                     .corner_radii(cap / 2.),
                 );
@@ -229,11 +154,6 @@ fn ring_canvas(value: f32, stroke: f32, track: Hsla, from: Hsla, to: Hsla) -> im
         },
     )
     .size_full()
-}
-
-/// The brand colors for `ring`.
-pub fn brand_pair(theme: &Theme) -> (Hsla, Hsla) {
-    (theme.chart_1, theme.chart_3)
 }
 
 /// Square container sized for `ring`, with centered children on top.
@@ -249,14 +169,13 @@ pub fn ring_box(diameter: f32) -> Div {
 
 /// Horizontal bar that springs to `fraction` of its track width.
 pub fn progress_bar(id: impl Into<ElementId>, fraction: f32, theme: &Theme) -> impl IntoElement {
-    let fill = brand_gradient(theme, 90.);
     div()
         .h(px(6.))
         .w_full()
         .rounded_full()
         .bg(theme.muted_foreground.opacity(0.14))
         .child(
-            div().h_full().rounded_full().bg(fill).with_spring(
+            div().h_full().rounded_full().bg(theme.ring).with_spring(
                 id,
                 SpringAnimation::new(SPRING)
                     .to(fraction.clamp(0., 1.))
@@ -285,4 +204,9 @@ pub fn pulse<E: IntoElement + Styled + 'static>(
         |el, t| el.opacity(t),
     )
     .into_any_element()
+}
+
+/// Tabular figures (`tnum`), so digits keep one width: clocks, counts, stats.
+pub fn tabular() -> gpui_kit::FontFeatures {
+    gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }

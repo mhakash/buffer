@@ -29,8 +29,8 @@ Settings (⌘, or the sidebar's **Settings**) opens as a window-sized panel over
 its sections listed on the left; Esc, ✕ or a click outside closes it. Settings → Preferences
 switches light and dark. **Time format** switches every displayed time (title-bar clock, task
 and note timestamps, work-log lines) between 12-hour (`02:05 PM`) and 24-hour (`14:05`, the
-default); file names and backups always stay 24-hour. **Ambient motion** turns off the drifting glow
-and pulsing indicators (saves battery); they also pause while the window is in the background.
+default); file names and backups always stay 24-hour. **Live indicators** turns off the pulse on the
+running timer and running blocks (saves battery); they also pause while the window is in the background.
 macOS "Reduce motion" is honoured by every animation.
 
 The palette lives in `themes/buffer.json` ([development](../development.md#themes)).

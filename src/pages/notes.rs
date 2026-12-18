@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Size, Theme,
-    button::{Button, ButtonRounded, ButtonVariants},
+    button::{Button, ButtonVariants},
     h_flex,
     input::{Escape, Input, InputEvent, InputState, Textarea, TextareaState},
     menu::{DropdownMenu, PopupMenuItem},
@@ -602,7 +602,7 @@ impl NotesPage {
                     Button::new("note-mode")
                         .ghost()
                         .small()
-                        .rounded(ButtonRounded::Size(px(999.)))
+                        .rounded(crate::components::CONTROL)
                         .icon(
                             Icon::new(if source {
                                 IconName::Type
@@ -664,7 +664,7 @@ impl NotesPage {
         let picker = Button::new("note-tags")
             .ghost()
             .xsmall()
-            .rounded(ButtonRounded::Size(px(999.)))
+            .rounded(crate::components::CONTROL)
             .icon(Icon::new(IconName::Plus).text_color(theme.muted_foreground))
             .when(tags.is_empty(), |b| b.label("Add"))
             .tooltip("Tags")
@@ -720,7 +720,7 @@ impl NotesPage {
                                 .when(prop.value.is_empty(), |d| {
                                     d.text_color(theme.muted_foreground).child("Empty")
                                 })
-                                .when(url.is_some(), |d| d.text_color(theme.primary))
+                                .when(url.is_some(), |d| d.text_color(theme.link))
                                 .when(!prop.value.is_empty(), |d| d.child(prop.value.clone()))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.edit_prop(ix, window, cx)
@@ -820,7 +820,7 @@ impl NotesPage {
                         .gap_1()
                         .children(
                             tags.iter()
-                                .map(|c| category_tag(c.name.clone(), rgb(c.color).into())),
+                                .map(|c| category_tag(c.name.clone(), rgb(c.color).into(), theme)),
                         )
                         .child(picker),
                 ),
@@ -916,7 +916,7 @@ impl NotesPage {
                             .max_w(px(220.))
                             .gap_0p5()
                             .px_1p5()
-                            .rounded(px(999.))
+                            .rounded(px(6.))
                             .bg(theme.secondary)
                             .text_color(theme.foreground)
                             .cursor_pointer()
@@ -1105,7 +1105,7 @@ impl Render for NotesPage {
                                             .h(px(46.))
                                             .text_size(px(32.))
                                             .line_height(px(42.))
-                                            .font_weight(FontWeight::BOLD),
+                                            .font_weight(FontWeight::SEMIBOLD),
                                     )
                                     .child(self.render_properties(note, &theme, cx))
                                     .child(self.render_body(&theme))

@@ -7,7 +7,7 @@ use std::time::Duration;
 use chrono::{DateTime, Datelike, Local, Utc};
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Theme,
-    button::{Button, ButtonRounded, ButtonVariants},
+    button::{Button, ButtonVariants},
     calendar::Date,
     checkbox::Checkbox,
     date_picker::{DatePicker, DatePickerEvent, DatePickerState},
@@ -331,7 +331,7 @@ impl TaskDetail {
                     Button::new("detail-back")
                         .ghost()
                         .small()
-                        .rounded(ButtonRounded::Size(px(999.)))
+                        .rounded(crate::components::CONTROL)
                         .icon(Icon::new(IconName::ArrowLeft).text_color(theme.muted_foreground))
                         .label("Tasks")
                         .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
@@ -411,7 +411,7 @@ impl TaskDetail {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .when(self.full_page, |d| d.text_3xl())
                     .when(!self.full_page, |d| d.text_xl())
                     .when(task.is_done(), |d| d.text_color(theme.muted_foreground))
@@ -461,7 +461,7 @@ impl TaskDetail {
         let picker = Button::new("detail-categories")
             .ghost()
             .xsmall()
-            .rounded(ButtonRounded::Size(px(999.)))
+            .rounded(crate::components::CONTROL)
             .icon(Icon::new(IconName::Plus).text_color(theme.muted_foreground))
             .when(assigned.is_empty(), |b| b.label("Add"))
             .tooltip("Categories")
@@ -514,7 +514,7 @@ impl TaskDetail {
                         .children(
                             assigned
                                 .iter()
-                                .map(|c| category_tag(c.name.clone(), rgb(c.color).into())),
+                                .map(|c| category_tag(c.name.clone(), rgb(c.color).into(), theme)),
                         )
                         .child(picker),
                 ),
@@ -556,7 +556,7 @@ impl TaskDetail {
         let toggle = Button::new("notes-mode")
             .ghost()
             .xsmall()
-            .rounded(ButtonRounded::Size(px(999.)))
+            .rounded(crate::components::CONTROL)
             .icon(
                 Icon::new(if source {
                     IconName::Type
@@ -586,7 +586,7 @@ impl TaskDetail {
                 .rounded_xl()
                 .bg(theme.secondary)
                 .border_1()
-                .border_color(theme.primary.opacity(0.35))
+                .border_color(theme.ring.opacity(0.35))
                 .text_sm()
                 .font_family(theme.mono_font_family.clone())
                 .child(Textarea::new(&self.notes).appearance(false))
@@ -620,10 +620,10 @@ impl TaskDetail {
             h_flex()
                 .gap_2()
                 .text_xs()
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.muted_foreground)
                 .child(Icon::new(icon).xsmall().text_color(theme.muted_foreground))
-                .child(title.to_uppercase())
+                .child(title)
                 .when_some(trailing, |this, t| {
                     this.child(div().ml_auto().font_weight(FontWeight::NORMAL).child(t))
                 }),
@@ -715,7 +715,7 @@ impl Render for TaskDetail {
                         .bottom_0()
                         .w(px(6.))
                         .cursor_col_resize()
-                        .hover(|s| s.bg(theme.primary.opacity(0.35)))
+                        .hover(|s| s.bg(theme.ring.opacity(0.35)))
                         .on_drag(ResizePanel, |_, _, _, cx| cx.new(|_| ResizeGhost)),
                 )
             });
@@ -742,7 +742,7 @@ fn select_pill(id: &'static str, label: &'static str, color: Hsla) -> Button {
     Button::new(id)
         .ghost()
         .xsmall()
-        .rounded(ButtonRounded::Size(px(999.)))
+        .rounded(crate::components::CONTROL)
         .child(
             h_flex()
                 .gap_1p5()

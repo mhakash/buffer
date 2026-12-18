@@ -419,7 +419,7 @@ impl NoteTree {
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.muted_foreground)
-            .when(target, |s| s.bg(theme.primary.opacity(0.16)))
+            .when(target, |s| s.bg(theme.ring.opacity(0.16)))
             .on_drag_move::<NoteDrag>(cx.listener(
                 |this, event: &DragMoveEvent<NoteDrag>, _, cx| {
                     if event.bounds.contains(&event.event.position) {
@@ -612,7 +612,7 @@ impl NoteTree {
                 .right_1()
                 .h(px(2.))
                 .rounded_full()
-                .bg(theme.primary)
+                .bg(theme.ring)
                 .when(top, |s| s.top(px(-1.)))
                 .when(!top, |s| s.bottom(px(-1.)))
         };
@@ -640,9 +640,9 @@ impl NoteTree {
             })
             .when(faded, |s| s.opacity(0.4))
             .when(target == Some(Placement::Inside(Some(id))), |s| {
-                s.bg(theme.primary.opacity(0.18))
+                s.bg(theme.ring.opacity(0.18))
                     .border_1()
-                    .border_color(theme.primary.opacity(0.6))
+                    .border_color(theme.ring.opacity(0.6))
             })
             .when(target == Some(Placement::Before(id)), |s| {
                 s.child(line(true))
@@ -765,7 +765,7 @@ impl Render for NoteTree {
                     ))
                     .child(v_flex().children(rows))
                     .when(end_line, |this| {
-                        this.child(div().mx_2().h(px(2.)).rounded_full().bg(theme.primary))
+                        this.child(div().mx_2().h(px(2.)).rounded_full().bg(theme.ring))
                     })
                     .when(empty, |this| {
                         this.child(
