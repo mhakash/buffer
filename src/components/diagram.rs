@@ -397,6 +397,86 @@ fn rounded_path(points: &[Point]) -> String {
     d
 }
 
+/// Readable labels on shapes the author colors (`style`, `classDef`, a subgraph's `style`):
+/// merman paints the fill inline on the shape but leaves the label in the theme's text color,
+/// light on a light fill in dark mode. Such labels switch to the theme's text or background
+/// color, whichever contrasts more with the fill. A label color the author set (`color:`) is
+/// kept. Labels live in `<defs>` as `<g id="…label-N">`, used from the shape's group.
+fn contrast_labels(svg: &str, theme: &Theme) -> String {
+    let (text, back) = (hex(theme.foreground), hex(theme.background));
+    let (Some(text_rgb), Some(back_rgb)) = (parse_hex(&text), parse_hex(&back)) else {
+        return svg.to_string();
+    };
+    let mut recolor = Vec::<(&str, &str)>::new();
+    for open in ["<g class=\"node", "<g class=\"cluster"] {
+        let mut rest = svg;
+        while let Some(ix) = rest.find(open) {
+            rest = &rest[ix + open.len()..];
+            let Some(href) = rest.find("href=\"#") else {
+                break;
+            };
+            let shape = &rest[..href];
+            if shape.contains("<g class=\"node") || shape.contains("<g class=\"cluster") {
+                continue;
+            }
+            let id = &rest[href + 7..];
+            let Some(id) = id.find('"').map(|e| &id[..e]) else {
+                break;
+            };
+            let fill = shape.find("fill:#").and_then(|f| {
+                let v = &shape[f + 5..];
+                parse_hex(&v[..v.find([';', ' ', '"', '!']).unwrap_or(v.len())])
+            });
+            if let Some(fill) = fill {
+                let ink = if contrast(fill, text_rgb) >= contrast(fill, back_rgb) {
+                    &text
+                } else {
+                    &back
+                };
+                recolor.push((id, ink));
+            }
+        }
+    }
+    let mut out = svg.to_string();
+    for (id, ink) in recolor {
+        let Some(start) = out.find(&format!("<g id=\"{id}\">")) else {
+            continue;
+        };
+        let end = out[start..].find("</g>").map_or(out.len(), |e| start + e);
+        let label = out[start..end]
+            .replace(&format!("fill=\"{text}\""), &format!("fill=\"{ink}\""))
+            .replace(&format!("fill:{text};"), &format!("fill:{ink};"));
+        out.replace_range(start..end, &label);
+    }
+    out
+}
+
+/// `#rgb` or `#rrggbb` → linear-light RGB.
+fn parse_hex(color: &str) -> Option<[f32; 3]> {
+    let digits = color.strip_prefix('#')?;
+    let expanded: String = match digits.len() {
+        3 => digits.chars().flat_map(|c| [c, c]).collect(),
+        6 => digits.to_string(),
+        _ => return None,
+    };
+    let channel = |i: usize| {
+        let v = f32::from(u8::from_str_radix(expanded.get(i..i + 2)?, 16).ok()?) / 255.;
+        Some(if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        })
+    };
+    Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// WCAG contrast ratio of two linear-light colors.
+fn contrast(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let luminance = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
 /// Widens the root `viewBox` by `margin` on every side.
 fn grow_view_box(svg: &mut String, margin: f32) {
     let Some(root_end) = svg.find('>') else {
@@ -608,6 +688,7 @@ fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<
         .or_insert_with(|| {
             let svg = render_mermaid(source, config, text)?;
             let svg = orient_arrows(&svg);
+            let svg = contrast_labels(&svg, theme);
             let svg = chip_labels(&svg, theme);
             let svg = polish_sequence(&svg, theme);
             let (svg, size) = polish_svg(&svg).ok_or("the renderer returned no size")?;
@@ -953,6 +1034,35 @@ mod tests {
         );
         let plain = "<path d=\"M0,0L1,1\" />";
         assert_eq!(orient_arrows(plain), plain);
+    }
+
+    #[test]
+    fn labels_contrast_with_author_fills() {
+        let theme = Theme::from(gpui_kit::component::ThemeColor::dark().as_ref());
+        let (text, back) = (hex(theme.foreground), hex(theme.background));
+        let label = |n: u8, color: &str| {
+            format!(
+                "<defs><g id=\"l-{n}\"><text fill=\"{color}\" style=\"fill:{color};x:1\">T</text></g></defs>"
+            )
+        };
+        let svg = format!(
+            "<g class=\"node default\" id=\"a\"><rect style=\"fill:#f9d71c !important\"/><use href=\"#l-1\"/></g>\
+             <g class=\"node default\" id=\"b\"><rect/><use href=\"#l-2\"/></g>\
+             <g class=\"node default\" id=\"c\"><rect style=\"fill:#fff !important\"/><use href=\"#l-3\"/></g>\
+             <g class=\"cluster\" id=\"d\"><rect style=\"fill:#222 !important\"/><use href=\"#l-4\"/></g>{}{}{}{}",
+            label(1, &text),
+            label(2, &text),
+            label(3, "#123456"),
+            label(4, &text)
+        );
+        let out = contrast_labels(&svg, &theme);
+        // Light fill → dark text; no fill, an author color, a dark fill → unchanged.
+        assert!(out.contains(&format!(
+            "<g id=\"l-1\"><text fill=\"{back}\" style=\"fill:{back};x:1\">"
+        )));
+        assert!(out.contains(&format!("<g id=\"l-2\"><text fill=\"{text}\"")));
+        assert!(out.contains("<g id=\"l-3\"><text fill=\"#123456\""));
+        assert!(out.contains(&format!("<g id=\"l-4\"><text fill=\"{text}\"")));
     }
 
     #[test]
