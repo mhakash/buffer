@@ -65,10 +65,10 @@ impl Page {
 
     pub fn shortcut(self) -> &'static str {
         match self {
-            Page::Tasks => "⌘1",
-            Page::Notes => "⌘2",
-            Page::Blocks => "⌘3",
-            Page::Focus => "⌘4",
+            Page::Tasks => crate::actions::keys("⌘1"),
+            Page::Notes => crate::actions::keys("⌘2"),
+            Page::Blocks => crate::actions::keys("⌘3"),
+            Page::Focus => crate::actions::keys("⌘4"),
         }
     }
 }

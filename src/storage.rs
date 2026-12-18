@@ -1,6 +1,6 @@
 //! JSON persistence. Two roots, both resolved here and nowhere else:
 //! - [`app_dir`]: app-level config (`settings.json`, the workspace registry). `~/Library/Application
-//!   Support/Buffer` on macOS, or `$BUFFER_DATA_DIR`.
+//!   Support/Buffer` on macOS, `%APPDATA%\Buffer` on Windows, or `$BUFFER_DATA_DIR`.
 //! - [`data_dir`]: the active workspace's root, which holds all content (tasks, notes, focus,
 //!   images). Set by [`crate::workspaces`]; the default workspace is the app dir itself.
 //!
@@ -202,8 +202,11 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 /// [`write_atomic`] with the file's Unix permissions (applied before it replaces the old one).
-fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> anyhow::Result<()> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+/// On Windows `mode` is ignored: files under the user's profile are already private to them.
+fn write_atomic_mode(path: &Path, bytes: &[u8], #[allow(unused)] mode: u32) -> anyhow::Result<()> {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -211,10 +214,11 @@ fn write_atomic_mode(path: &Path, bytes: &[u8], mode: u32) -> anyhow::Result<()>
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
     let _ = fs::remove_file(&tmp);
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(mode);
+    options
         .open(&tmp)
         .and_then(|mut f| f.write_all(bytes))
         .with_context(|| format!("writing {}", tmp.display()))?;

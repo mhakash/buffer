@@ -85,7 +85,9 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 
 ## Requirements
 
-- macOS with the Xcode Command Line Tools (`xcode-select --install`); the full Xcode is not needed
+- macOS with the Xcode Command Line Tools (`xcode-select --install`); the full Xcode is not needed,
+  or Windows 10 (1803+) / 11 with the Visual Studio 2022 Build Tools ("Desktop development with
+  C++"); see [docs/development.md](docs/development.md#windows)
 - [Rust](https://rustup.rs/) (stable, 2024 edition)
 
 ## Install
@@ -95,7 +97,8 @@ git clone <repo-url> buffer && cd buffer
 make install    # builds a release and installs ~/Applications/Buffer.app
 ```
 
-Run `make install` again to update. Your data and Dock pin survive updates.
+Run `make install` again to update. Your data and Dock pin survive updates. On Windows:
+`pwsh scripts\install.ps1` (per-user, no admin; adds Buffer to the Start menu).
 
 ## Development
 

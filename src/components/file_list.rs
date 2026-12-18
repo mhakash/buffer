@@ -85,7 +85,7 @@ pub fn file_list(
                                 ElementId::NamedInteger(format!("{id}-reveal").into(), ix as u64),
                                 IconName::FolderOpen,
                                 theme.muted_foreground,
-                                "Show in Finder",
+                                crate::actions::SHOW_IN_FOLDER,
                             )
                             .xsmall()
                             .on_click(move |_, _, cx| {

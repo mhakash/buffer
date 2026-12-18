@@ -316,12 +316,32 @@ fn format_bar(
         .line_height(px(16.))
         .font_weight(FontWeight::NORMAL)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(button(Format::Bold, "Bold  ⌘B", marks.bold))
-        .child(button(Format::Italic, "Italic  ⌘I", marks.italic))
-        .child(button(Format::Strike, "Strikethrough  ⌘⇧X", marks.strike))
-        .child(button(Format::Code, "Code  ⌘E", marks.code))
+        .child(button(
+            Format::Bold,
+            crate::actions::keys("Bold  ⌘B"),
+            marks.bold,
+        ))
+        .child(button(
+            Format::Italic,
+            crate::actions::keys("Italic  ⌘I"),
+            marks.italic,
+        ))
+        .child(button(
+            Format::Strike,
+            crate::actions::keys("Strikethrough  ⌘⇧X"),
+            marks.strike,
+        ))
+        .child(button(
+            Format::Code,
+            crate::actions::keys("Code  ⌘E"),
+            marks.code,
+        ))
         .child(div().w(px(1.)).h_4().mx_0p5().bg(theme.border))
-        .child(button(Format::Link, "Link  ⌘K", marks.link));
+        .child(button(
+            Format::Link,
+            crate::actions::keys("Link  ⌘K"),
+            marks.link,
+        ));
     deferred(
         anchored()
             .anchor(Anchor::BottomLeft)
@@ -440,7 +460,7 @@ fn link_card(
         .child(action(
             "link-card-edit",
             IconName::Pencil,
-            "Edit link  ⌘K",
+            crate::actions::keys("Edit link  ⌘K"),
             edit,
         ))
         .child(action("link-card-copy", IconName::Copy, "Copy link", copy))

@@ -21,7 +21,7 @@ A missing file means just the default workspace.
 
 App-level `settings.json` = theme, ambient motion on/off, detail-panel width, sidebar width, sidebar hidden.
 
-`session.json` = where you left off, restored at launch: window frame (position, size, full screen, display UUID; dropped if that display is gone or the frame no longer fits), active page, and per workspace id the open task (+ full page), task tab and category filter, open note, expanded note-tree rows, open block type, open tabs (page + note + task each) and the active one. Saved on window blur/close, quit and every 15 s; deleting it just resets the layout.
+`session.json` = where you left off, restored at launch: window frame (position, size, full screen, maximized, display UUID; dropped if that display is gone or the frame no longer fits), active page, and per workspace id the open task (+ full page), task tab and category filter, open note, expanded note-tree rows, open block type, open tabs (page + note + task each) and the active one. Saved on window blur/close, quit and every 15 s; deleting it just resets the layout.
 
 ## Files in a workspace root
 

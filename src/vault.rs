@@ -149,24 +149,46 @@ pub fn script_env(workspace: workspaces::Id) -> Vec<(String, String)> {
     env
 }
 
-/// `<app dir>/bin` holding the `buffer-get` shell shim (rewritten if it differs).
+/// `<app dir>/bin` holding the `buffer-get` shim (rewritten if it differs): a shell script, or
+/// `buffer-get.cmd` on Windows.
 fn helper_dir() -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let dir = storage::app_dir().join("bin");
-    let path = dir.join(HELPER);
-    let script = format!(
-        "#!/bin/sh\n# Prints a value from Buffer's Secrets & config.\nexec \"${BIN_ENV}\" get \"$@\"\n"
+    #[cfg(unix)]
+    let (path, script) = (
+        dir.join(HELPER),
+        format!(
+            "#!/bin/sh\n# Prints a value from Buffer's Secrets & config.\nexec \"${BIN_ENV}\" get \"$@\"\n"
+        ),
+    );
+    #[cfg(windows)]
+    let (path, script) = (
+        dir.join(format!("{HELPER}.cmd")),
+        format!(
+            "@echo off\r\nrem Prints a value from Buffer's Secrets & config.\r\n\"%{BIN_ENV}%\" get %*\r\n"
+        ),
     );
     if std::fs::read_to_string(&path).ok().as_deref() != Some(script.as_str()) {
         let written = std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::write(&path, &script))
-            .and_then(|_| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)));
+            .and_then(|_| make_executable(&path));
         if let Err(err) = written {
             eprintln!("couldn't write {}: {err}", path.display());
             return None;
         }
     }
     Some(dir)
+}
+
+#[cfg(unix)]
+fn make_executable(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+}
+
+/// `.cmd` files run as they are.
+#[cfg(windows)]
+fn make_executable(_: &std::path::Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// `buffer get NAME`: prints the value (exit 0), or explains on stderr (exit 1). Runs headless,

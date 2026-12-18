@@ -528,9 +528,9 @@ impl BlockEditor {
             .appearance(false)
             .prefix(Icon::new(IconName::AtSign).small().text_color(muted));
         let hint = if menu.page.is_some() {
-            "↵ mention · ⇧⇥ back to pages"
+            crate::actions::keys("↵ mention · ⇧⇥ back to pages")
         } else {
-            "↵ mention · ⇥ or # for sections"
+            crate::actions::keys("↵ mention · ⇥ or # for sections")
         };
         let body = v_flex()
             .id("mention-menu")

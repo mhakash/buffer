@@ -71,11 +71,19 @@ pub fn ambient(cx: &App) -> bool {
     crate::prefs::get(cx).ambient
         && !cx.reduce_motion()
         && cx.try_global::<WindowActive>().is_none_or(|a| a.0)
+        && !cx.try_global::<TitleBarHovered>().is_some_and(|h| h.0)
 }
 
 /// Whether the main window is focused; set by `Workspace` on activation changes.
 pub struct WindowActive(pub bool);
 impl gpui_kit::Global for WindowActive {}
+
+/// Pointer over the title bar (Windows only; set by `workspace::watch_title_bar`): ambient
+/// motion pauses there.
+/// GPUI answers Windows' caption hit test only between frames, so a looping redraw makes the
+/// window buttons, title-bar drag and double-click miss most presses.
+pub struct TitleBarHovered(pub bool);
+impl gpui_kit::Global for TitleBarHovered {}
 
 /// Full-window layer of slowly drifting colored light, drawn at `seconds` of drift
 /// (`components::aurora::Aurora` advances it).

@@ -1,3 +1,7 @@
+// Windows release builds: no console window behind the app. `buffer mcp` / `buffer get` still
+// talk over the pipes their caller hands them.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actions;
 mod blocks;
 mod components;

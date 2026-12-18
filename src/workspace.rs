@@ -200,6 +200,8 @@ impl Workspace {
         cx.defer_in(window, move |this, window, cx| {
             this.restore(page, window, cx)
         });
+        #[cfg(windows)]
+        watch_title_bar(window, cx);
         // Keeps the title-bar clock and greeting current.
         let clock = cx.spawn(async move |this, cx| {
             loop {
@@ -234,8 +236,9 @@ impl Workspace {
         });
         let session = vec![
             cx.observe_window_bounds(window, |_, window, cx| {
-                let frame = session::frame(window, cx);
-                session::update(cx, |s| s.window = Some(frame));
+                if let Some(frame) = session::frame(window, cx) {
+                    session::update(cx, |s| s.window = Some(frame));
+                }
             }),
             cx.on_app_quit(|this, cx| {
                 this.save_session(cx);
@@ -566,9 +569,9 @@ impl Workspace {
                             },
                             theme.muted_foreground,
                             if hidden {
-                                "Show sidebar (⌘\\)"
+                                crate::actions::keys("Show sidebar (⌘\\)")
                             } else {
-                                "Hide sidebar (⌘\\)"
+                                crate::actions::keys("Hide sidebar (⌘\\)")
                             },
                         )
                         .xsmall()
@@ -615,9 +618,17 @@ impl Workspace {
             self.history.can_go_forward()
         };
         let (id, icon, tooltip) = if back {
-            ("go-back", IconName::ChevronLeft, "Back (⌘[)")
+            (
+                "go-back",
+                IconName::ChevronLeft,
+                crate::actions::keys("Back (⌘[)"),
+            )
         } else {
-            ("go-forward", IconName::ChevronRight, "Forward (⌘])")
+            (
+                "go-forward",
+                IconName::ChevronRight,
+                crate::actions::keys("Forward (⌘])"),
+            )
         };
         icon_button(id, icon, theme.muted_foreground, tooltip)
             .xsmall()
@@ -753,7 +764,7 @@ impl Workspace {
             nav_row(
                 "Settings",
                 IconName::Settings,
-                "⌘,",
+                crate::actions::keys("⌘,"),
                 self.settings_open,
                 None,
                 theme,
@@ -867,6 +878,52 @@ fn nav_row(
 /// Drag payload of the sidebar's resize edge; `Workspace` tracks the move.
 #[derive(Clone)]
 struct ResizeSidebar;
+
+/// Windows: pauses ambient motion while the pointer is over the title bar
+/// ([`fx::TitleBarHovered`]). GPUI answers the OS caption hit test only between frames, so a
+/// looping redraw makes the window buttons, drag and double-click miss. Reads the OS cursor
+/// rather than GPUI hover: when the hit test starts succeeding, the pointer moves from the client
+/// area to the caption and GPUI reports it as leaving the window, which would flip-flop.
+#[cfg(windows)]
+fn watch_title_bar(window: &mut Window, cx: &mut Context<Workspace>) {
+    cx.spawn_in(window, async move |this, cx| {
+        // Until the window closes. An update can also fail while the window is mid-frame (GPUI
+        // runs tasks from a nested message loop then): that's just a skipped tick.
+        while this.upgrade().is_some() {
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+            let _ = cx.update(|window, cx| {
+                let over = window.is_window_active() && pointer_over_title_bar(window);
+                if cx.try_global::<fx::TitleBarHovered>().map(|h| h.0) != Some(over) {
+                    cx.set_global(fx::TitleBarHovered(over));
+                    // Starts or stops ambient motion everywhere, cached views included.
+                    window.refresh();
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// The OS cursor is within the title bar strip (plus a little slack) of this window.
+#[cfg(windows)]
+fn pointer_over_title_bar(window: &Window) -> bool {
+    use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+    let mut cursor = POINT { x: 0, y: 0 };
+    // SAFETY: `cursor` is a valid out pointer.
+    if unsafe { GetCursorPos(&mut cursor) } == 0 {
+        return false;
+    }
+    // GPUI's bounds are the client area (the whole window here) in logical screen pixels.
+    let scale = window.scale_factor();
+    let bounds = window.bounds();
+    let (x, y) = (cursor.x as f32 / scale, cursor.y as f32 / scale);
+    let left = f32::from(bounds.origin.x);
+    let top = f32::from(bounds.origin.y);
+    let band = f32::from(gpui_kit::component::TITLE_BAR_HEIGHT) + 6.;
+    x >= left && x < left + f32::from(bounds.size.width) && y >= top - 6. && y < top + band
+}
 
 fn toggle_sidebar(cx: &mut gpui_kit::App) {
     prefs::update(cx, |p| p.sidebar_hidden = !p.sidebar_hidden);

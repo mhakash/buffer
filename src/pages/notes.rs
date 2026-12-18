@@ -1022,7 +1022,9 @@ impl NotesPage {
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Meeting notes, snippets, ideas — click or press ⌘⇧N."),
+                    .child(crate::actions::keys(
+                        "Meeting notes, snippets, ideas — click or press ⌘⇧N.",
+                    )),
             )
             .on_click(cx.listener(|this, _, window, cx| this.create(None, window, cx)))
     }

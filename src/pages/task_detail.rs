@@ -353,7 +353,7 @@ impl TaskDetail {
                     "detail-folder",
                     IconName::FolderOpen,
                     theme.muted_foreground,
-                    "Show task folder in Finder",
+                    crate::actions::SHOW_TASK_FOLDER,
                 )
                 .on_click(move |_, _, cx| {
                     let dir = TaskStore::task_dir(id);

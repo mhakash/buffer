@@ -439,7 +439,7 @@ impl NoteTree {
                             "tree-new-note",
                             IconName::Plus,
                             theme.muted_foreground,
-                            "New note (⌘⇧N)",
+                            crate::actions::keys("New note (⌘⇧N)"),
                         )
                         .xsmall()
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(TreeEvent::Create(None)))),

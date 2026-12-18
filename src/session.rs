@@ -42,6 +42,9 @@ pub struct WindowFrame {
     pub height: f32,
     #[serde(default)]
     pub fullscreen: bool,
+    /// Maximized (zoomed on macOS); the frame is then the size it restores to.
+    #[serde(default)]
+    pub maximized: bool,
     /// Display UUID (ids change across reboots and reconnects).
     #[serde(default)]
     pub display: Option<String>,
@@ -124,23 +127,30 @@ pub fn flush(cx: &mut App) {
     }
 }
 
-/// The window's current frame, for [`update`].
-pub fn frame(window: &Window, cx: &App) -> WindowFrame {
-    let (bounds, fullscreen) = match window.window_bounds() {
-        WindowBounds::Windowed(b) | WindowBounds::Maximized(b) => (b, false),
-        WindowBounds::Fullscreen(b) => (b, true),
+/// The window's current frame, for [`update`]; `None` when it has no real size, as Windows
+/// reports while the window is being destroyed (which would otherwise overwrite the last good
+/// frame on close).
+pub fn frame(window: &Window, cx: &App) -> Option<WindowFrame> {
+    let (bounds, fullscreen, maximized) = match window.window_bounds() {
+        WindowBounds::Windowed(b) => (b, false, false),
+        WindowBounds::Maximized(b) => (b, false, true),
+        WindowBounds::Fullscreen(b) => (b, true, false),
     };
-    WindowFrame {
+    if bounds.size.width < px(1.) || bounds.size.height < px(1.) {
+        return None;
+    }
+    Some(WindowFrame {
         x: f32::from(bounds.origin.x),
         y: f32::from(bounds.origin.y),
         width: f32::from(bounds.size.width),
         height: f32::from(bounds.size.height),
         fullscreen,
+        maximized,
         display: window
             .display(cx)
             .and_then(|d| d.uuid().ok())
             .map(|u| u.to_string()),
-    }
+    })
 }
 
 /// Where to open the main window: the saved frame on its display, if that display is still
@@ -166,6 +176,8 @@ pub fn window_bounds(cx: &App) -> Option<(WindowBounds, Option<DisplayId>)> {
     let bounds = Bounds::new(point(px(frame.x), px(frame.y)), size(px(w), px(h)));
     let bounds = if frame.fullscreen {
         WindowBounds::Fullscreen(bounds)
+    } else if frame.maximized {
+        WindowBounds::Maximized(bounds)
     } else {
         WindowBounds::Windowed(bounds)
     };
@@ -213,6 +225,7 @@ mod tests {
                 width: 1200.,
                 height: 800.,
                 fullscreen: true,
+                maximized: false,
                 display: Some("abc".into()),
             }),
             page: Some(Page::Notes),

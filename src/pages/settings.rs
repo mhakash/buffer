@@ -354,7 +354,7 @@ impl SettingsPage {
                     ("workspace-reveal", id),
                     IconName::FolderOpen,
                     theme.muted_foreground,
-                    "Show in Finder",
+                    crate::actions::SHOW_IN_FOLDER,
                 )
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
@@ -499,7 +499,7 @@ impl SettingsPage {
                     .secondary()
                     .small()
                     .rounded(ButtonRounded::Size(px(999.)))
-                    .label("Show in Finder")
+                    .label(crate::actions::SHOW_IN_FOLDER)
                     .on_click(move |_, _, cx| {
                         let _ = std::fs::create_dir_all(&data_dir);
                         cx.reveal_path(&data_dir.join("tasks.json"));

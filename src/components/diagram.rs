@@ -69,7 +69,10 @@ fn diagram_surface(theme: &Theme) -> Hsla {
 
 /// The font labels are measured and drawn in. The rasterizer (usvg) can't see the hidden
 /// system font, so name one both it and GPUI's text system resolve the same way.
+#[cfg(not(windows))]
 const DIAGRAM_FONT: &str = "Helvetica Neue";
+#[cfg(windows)]
+const DIAGRAM_FONT: &str = "Segoe UI";
 
 /// Neutral node outline, also the edge label chip's.
 fn diagram_border(theme: &Theme) -> Hsla {

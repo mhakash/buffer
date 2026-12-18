@@ -4,11 +4,15 @@
 
 use std::{
     io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 use serde_json::{Value, json};
 
@@ -172,14 +176,23 @@ fn launch_app() -> Result<(), String> {
             .status()
             .map(|_| ()),
         None => {
-            use std::os::unix::process::CommandExt;
-            Command::new(&exe)
-                .stdin(Stdio::null())
+            let mut cmd = Command::new(&exe);
+            cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .process_group(0)
-                .spawn()
-                .map(|_| ())
+                .stderr(Stdio::null());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                cmd.process_group(0);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const DETACHED_PROCESS: u32 = 0x0000_0008;
+                const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+                cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+            }
+            cmd.spawn().map(|_| ())
         }
     };
     result.map_err(|err| format!("couldn't start Buffer: {err}"))

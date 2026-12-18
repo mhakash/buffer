@@ -259,4 +259,18 @@ fn chime() {
             .arg("/System/Library/Sounds/Glass.aiff")
             .spawn();
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(New-Object Media.SoundPlayer \"$env:WINDIR\\Media\\Windows Notify System Generic.wav\").PlaySync()",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
 }

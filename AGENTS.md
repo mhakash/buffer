@@ -1,6 +1,6 @@
 # AGENTS.md — Buffer
 
-Personal macOS desktop app (Rust + [GPUI Kit](https://gpui-kit.com) `=0.12.0`, which re-exports its pinned GPUI fork `gpui-pre 0.3.15`). User-facing features, shortcuts, data files → [docs/guide/](docs/guide/) (index and doc rules: [docs/README.md](docs/README.md)). This file: how to change the code safely.
+Personal desktop app, macOS first, also builds on Windows ([development.md](docs/development.md#windows); platform code behind `cfg(unix)`/`cfg(windows)`, labels via `actions::keys` / `SHOW_IN_FOLDER`) (Rust + [GPUI Kit](https://gpui-kit.com) `=0.12.0`, which re-exports its pinned GPUI fork `gpui-pre 0.3.15`). User-facing features, shortcuts, data files → [docs/guide/](docs/guide/) (index and doc rules: [docs/README.md](docs/README.md)). This file: how to change the code safely.
 
 ## Commands
 
@@ -68,6 +68,8 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Synthetic Esc (CGEvent) ignored in UI checks | macOS routes Esc through the input context; set the event's unicode string to `\u{1b}` |
 | Enter in a single-line `Input` inside a kit dialog closes the dialog (the input propagates `Enter` → `Confirm`) | `.on_action(\|_: &Enter, …\|)` on a wrapper and don't propagate (see `components/file_editor.rs`) |
 | Global shortcuts | bind with `secondary-` (cmd on mac, ctrl elsewhere), `None` context; handle on `Workspace` root via `.on_action` |
+| Windows: title-bar buttons/drag/double-click miss while something animates | GPUI answers the caption hit test (`WM_NCHITTEST`) only between frames, and drops input that lands mid-frame; `workspace::watch_title_bar` polls the OS cursor and pauses ambient motion (`fx::TitleBarHovered`) over the title bar. New looping animations must go through `fx::ambient`. Don't drive the pause from GPUI hover: the client→caption switch reports the pointer as leaving |
+| Windows: `observe_window_bounds` fires with a zero/negative frame while the window is destroyed | `session::frame` returns `None` for it, so closing keeps the last good frame |
 | `cx.notify()` on a non-view entity (e.g. `RichTextState`) doesn't repaint the view that draws it | the view `cx.observe(&entity, \|_, _, cx\| cx.notify())` |
 | Press on rendered Markdown (`markdown_view`) also starts its own selection and takes focus | take the press with `capture_any_mouse_down` + `cx.stop_propagation()` (see `render_body`) |
 | Listener for ⌘ (or any modifier) going down/up never fires | `ModifiersChangedEvent` only travels the focus path: put `.on_modifiers_changed` on the focused element, not a sibling overlay (see `RichText`) |
@@ -77,6 +79,8 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Focus after page switch | `Workspace::navigate` must focus something rendered (composer or workspace handle) or actions stop dispatching |
 
 ## Verifying UI
+
+On Windows use `scripts/ui/win.ps1` (state, top, move, front, click/dclick/drag with a hand-like glide, key, text, shot; it refuses a click whose window isn't the given PID). Launch with `$env:BUFFER_DATA_DIR`, keep the PID from `Start-Process -PassThru`, stop it when done. The rest of this section is macOS.
 
 Screen recording + Accessibility are granted to the host app, so verify visual changes yourself. Helpers in `scripts/ui/` (compile once: `swiftc -O scripts/ui/X.swift -o <scratch>/X`):
 

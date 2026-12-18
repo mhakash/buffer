@@ -276,7 +276,7 @@ impl Workspace {
             "new-tab",
             IconName::Plus,
             theme.muted_foreground,
-            "New tab (⌘T)",
+            crate::actions::keys("New tab (⌘T)"),
         )
         .xsmall()
         .flex_none()
@@ -323,7 +323,7 @@ impl Workspace {
             ("tab-close", id),
             IconName::X,
             theme.muted_foreground,
-            "Close tab (⌘W)",
+            crate::actions::keys("Close tab (⌘W)"),
         )
         .xsmall()
         .flex_none()

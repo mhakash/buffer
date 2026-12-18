@@ -19,6 +19,32 @@ compiles Metal shaders at startup instead of requiring the full Xcode `metal` co
 Rust 1.100.1 is pinned in `rust-toolchain.toml`. gpui-kit 0.12 uses `str::trim_prefix`, stable
 since Rust 1.100. That pin is honored by rustup's `cargo` (`~/.cargo/bin` ahead of Homebrew).
 
+## Windows
+
+Needs Windows 10 1803+ (AF_UNIX sockets, for MCP) or 11 and the **Visual Studio 2022 Build Tools**
+with the "Desktop development with C++" workload (MSVC linker + Windows SDK; admin needed once):
+
+```powershell
+winget install --id Rustlang.Rustup -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+`make` and the `bacon` job are macOS-only; use cargo and the PowerShell scripts:
+
+| Command | Does |
+|---|---|
+| `cargo build` / `cargo test` | Debug build (first ~25 min, incremental ~30 s) / unit tests |
+| `$env:BUFFER_DATA_DIR="$env:TEMP\wd"; cargo run` | Debug build against a throwaway data folder |
+| `pwsh scripts\install.ps1` | Builds a release, installs `%LOCALAPPDATA%\Programs\Buffer\buffer.exe` + a Start menu shortcut, relaunches it (`-NoBuild`, `-NoLaunch`) |
+| `pwsh scripts\make_ico.ps1` | Regenerates `assets\AppIcon.ico` from `assets/AppIcon.png` (after `make icon`) |
+
+Data lives in `%APPDATA%\Buffer`. Differences from macOS: shortcut hints read `Ctrl+…`; block
+scripts run directly (no login shell; the app already has the user's `PATH`), `python3` runs as
+`python`, a timeout kills the process tree; `keychain:` values come from Credential Manager; the
+`buffer-get` helper is `buffer-get.cmd`. `build.rs` embeds the icon (resource 1, which GPUI
+loads for the window and taskbar) and the version into the exe; release builds have no console
+window. Pin the app from the Start menu (right-click → Pin to taskbar); the pin survives updates.
+
 ## Installing
 
 `make install` always installs to `~/Applications` (no admin needed) and removes any old

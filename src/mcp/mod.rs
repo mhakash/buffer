@@ -1,7 +1,7 @@
 //! MCP server: lets agents (Cursor, Claude Code, …) do what the UI does.
 //!
 //! `buffer mcp` ([`bridge`]) speaks MCP on stdio and forwards each tool call, one JSON line, to
-//! the running app's Unix socket ([`socket_path`]). The app ([`serve`]) runs it on the UI thread
+//! the running app's Unix socket ([`socket_path`]; an AF_UNIX socket on Windows too). The app ([`serve`]) runs it on the UI thread
 //! through the same stores the UI uses ([`handlers`]), so views update live and nothing races
 //! the app's own saves.
 //!
@@ -17,13 +17,14 @@ mod tools;
 
 use std::{
     io::{BufRead, BufReader, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     thread,
 };
+
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use futures::{
     StreamExt,
@@ -37,7 +38,8 @@ use crate::{storage, workspace::Workspace};
 
 pub use bridge::run as run_bridge;
 
-/// Longest path a Unix socket address takes on macOS (`sun_path`), with its terminator.
+/// Longest path a Unix socket address takes on macOS (`sun_path`), with its terminator (Windows
+/// allows 107).
 const MAX_SOCKET_PATH: usize = 103;
 
 /// One tool call from the bridge.
@@ -131,7 +133,12 @@ fn bind(path: &Path) -> anyhow::Result<UnixListener> {
         std::fs::remove_file(path)?;
     }
     let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    // Windows: the socket file inherits the app dir's per-user ACL.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
     Ok(listener)
 }
 

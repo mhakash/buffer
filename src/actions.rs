@@ -39,6 +39,52 @@ pub struct OpenNote {
     pub section: Option<String>,
 }
 
+/// "Show in Finder", as this OS names its file manager.
+pub const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
+    "Show in Finder"
+} else if cfg!(windows) {
+    "Show in Explorer"
+} else {
+    "Show in file manager"
+};
+
+pub const SHOW_TASK_FOLDER: &str = if cfg!(target_os = "macos") {
+    "Show task folder in Finder"
+} else if cfg!(windows) {
+    "Show task folder in Explorer"
+} else {
+    "Show task folder"
+};
+
+/// A shortcut hint written the Mac way (`New note (⌘⇧N)`), as this OS spells it
+/// (`New note (Ctrl+Shift+N)`): `secondary-` bindings are Ctrl off macOS.
+pub fn keys(mac: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") {
+        return mac;
+    }
+    use std::{collections::BTreeMap, sync::Mutex};
+    // A handful of fixed labels, each converted (and leaked) once.
+    static SPELLED: Mutex<BTreeMap<&'static str, &'static str>> = Mutex::new(BTreeMap::new());
+    let mut spelled = SPELLED.lock().unwrap_or_else(|e| e.into_inner());
+    spelled
+        .entry(mac)
+        .or_insert_with(|| Box::leak(spell_keys(mac).into_boxed_str()))
+}
+
+fn spell_keys(mac: &str) -> String {
+    let mut out = String::with_capacity(mac.len() + 8);
+    for c in mac.chars() {
+        match c {
+            '⌘' => out.push_str("Ctrl+"),
+            '⇧' => out.push_str("Shift+"),
+            '⌥' => out.push_str("Alt+"),
+            '⇥' => out.push_str("Tab"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 pub fn init(cx: &mut App) {
     let bindings = [
         bind("secondary-q", Quit, cx),
@@ -129,4 +175,20 @@ fn bind_in(keys: &str, action: impl Action, context: &str, cx: &App) -> KeyBindi
         cx,
     )
     .unwrap_or_else(|err| panic!("invalid key binding {keys}: {err:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spells_mac_shortcuts() {
+        assert_eq!(spell_keys("New note (⌘⇧N)"), "New note (Ctrl+Shift+N)");
+        assert_eq!(spell_keys("⌘,"), "Ctrl+,");
+        assert_eq!(
+            spell_keys("↵ mention · ⇧⇥ back"),
+            "↵ mention · Shift+Tab back"
+        );
+        assert_eq!(keys("Bold  ⌘B"), keys("Bold  ⌘B"));
+    }
 }

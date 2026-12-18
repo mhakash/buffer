@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.48.0"
+version = "0.49.1"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -45,6 +45,18 @@ merman = { version = "=0.9.3", default-features = false, features = [
 # Image downloads (convert to PNG/JPG/WebP; read what notes show): the version and codecs
 # GPUI already builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+
+[target.'cfg(windows)'.dependencies]
+# The MCP socket: AF_UNIX sockets (Windows 10 1803+) with std's `UnixStream`/`UnixListener` API,
+# which std only offers on Unix.
+uds_windows = "1"
+# `keychain:` block secrets from Windows Credential Manager; the cursor position for the title
+# bar (the version GPUI already builds).
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+# `build.rs`: the exe's icon and version info (the version GPUI already builds).
+embed-resource = "3"
 
 [profile.dev]
 # GPUI is slow unoptimized; optimize dependencies while keeping our crate fast to rebuild.

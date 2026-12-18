@@ -211,7 +211,7 @@ impl Render for FileEditor {
                             "file-reveal",
                             IconName::FolderOpen,
                             theme.muted_foreground,
-                            "Show in Finder",
+                            crate::actions::SHOW_IN_FOLDER,
                         )
                         .on_click(move |_, _, cx| cx.reveal_path(&path)),
                     ),

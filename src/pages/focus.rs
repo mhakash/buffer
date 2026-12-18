@@ -377,7 +377,9 @@ impl Render for FocusPage {
                             .child("Focus"),
                     )
                     .child(div().text_sm().text_color(theme.muted_foreground).child(
-                        "Deep work, one session at a time. ⌘⇧F starts or pauses from anywhere.",
+                        crate::actions::keys(
+                            "Deep work, one session at a time. ⌘⇧F starts or pauses from anywhere.",
+                        ),
                     )),
             )
             .child(
