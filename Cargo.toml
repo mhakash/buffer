@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.49.6"
+version = "0.49.7"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -23,21 +23,9 @@ ureq = "3"
 futures = "0.3"
 data-url = "0.3"
 # Mermaid diagrams in Markdown, rendered to SVG natively (no browser/Node). A port of Mermaid.js
-# (same layouts as GitHub); the feature list is every diagram type.
+# (same layouts as GitHub). `all-diagrams` is every type the crate ships (tree view, C4, sankey, …).
 merman = { version = "=0.9.3", default-features = false, features = [
-    "diagram-class",
-    "diagram-er",
-    "diagram-flowchart",
-    "diagram-gantt",
-    "diagram-git-graph",
-    "diagram-journey",
-    "diagram-mindmap",
-    "diagram-pie",
-    "diagram-quadrant-chart",
-    "diagram-sequence",
-    "diagram-state",
-    "diagram-timeline",
-    "diagram-xychart",
+    "all-diagrams",
     "layout-cytoscape",
     "layout-elk",
     "svg",

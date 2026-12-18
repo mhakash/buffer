@@ -1065,6 +1065,106 @@ mod tests {
         assert!(out.contains(&format!("<g id=\"l-4\"><text fill=\"{text}\"")));
     }
 
+    /// Every family merman ships must parse. A missing Cargo feature fails here with
+    /// "Unsupported diagram type: …; enable the `diagram-…` Cargo feature".
+    #[test]
+    fn every_diagram_family_parses() {
+        let samples = [
+            ("flowchart-v2", "flowchart TD\nA-->B\n"),
+            ("sequence", "sequenceDiagram\nAlice->>Bob: Hello\n"),
+            ("classDiagram", "classDiagram\nclass Animal\n"),
+            ("stateDiagram", "stateDiagram-v2\n[*] --> Idle\n"),
+            ("er", "erDiagram\nCUSTOMER\n"),
+            (
+                "gantt",
+                "gantt\ndateFormat YYYY-MM-DD\nsection Work\nTask :a, 2024-01-01, 1d\n",
+            ),
+            ("mindmap", "mindmap\n  root\n    child\n"),
+            ("info", "info\n"),
+            ("journey", "journey\nsection Work\nTask: 5\n"),
+            ("timeline", "timeline\n2024 : Event\n"),
+            ("gitGraph", "gitGraph\ncommit id:\"first\"\n"),
+            ("pie", "pie\n\"A\": 1\n"),
+            (
+                "requirement",
+                "requirementDiagram\nrequirement req1 {\n  id: 1\n  text: Test\n  risk: low\n  verifymethod: analysis\n}\n",
+            ),
+            (
+                "quadrantChart",
+                "quadrantChart\nx-axis Low --> High\ny-axis Low --> High\nA: [0.5, 0.5]\n",
+            ),
+            ("sankey", "sankey\nA,B,1\n"),
+            ("packet", "packet-beta\n0-7: \"A\"\n"),
+            ("xychart", "xychart-beta\nline [10, 30, 20]\n"),
+            ("block", "block\n  a b c\n"),
+            ("eventmodeling", "eventmodeling\ntf 01 ui Shop.Cart\n"),
+            ("treeView", "treeView-beta\n  root\n    child\n"),
+            ("radar", "radar-beta\naxis A,B,C\ncurve sample{1,2,3}\n"),
+            ("ishikawa", "ishikawa-beta\n  Effect\n    Cause\n"),
+            ("treemap", "treemap-beta\n\"Root\"\n  \"Child\": 1\n"),
+            ("railroad", "railroad-beta\nrule = terminal(\"a\") ;\n"),
+            ("railroadEbnf", "railroad-ebnf-beta\nrule = \"a\" ;\n"),
+            ("railroadAbnf", "railroad-abnf-beta\nrule = \"a\" ;\n"),
+            ("railroadPeg", "railroad-peg-beta\nrule <- \"a\" ;\n"),
+            (
+                "venn",
+                "venn-beta\nset Frontend\nset Backend\nunion Frontend,Backend[\"API\"]\n",
+            ),
+            ("wardley", "wardley-beta\ncomponent API [0.6, 0.7]\n"),
+            ("cynefin", "cynefin-beta\n  complex\n"),
+            ("agentflow", "agentflow-beta\nA --> B\n"),
+            (
+                "usecase",
+                "usecase-beta\nactor Customer(\"Customer\")\nCheckout(\"Place order\")\nCustomer --> Checkout\n",
+            ),
+            ("swimlane", "swimlane-beta LR\nA-->B\n"),
+            ("c4", "C4Context\nPerson(user, \"User\")\n"),
+            ("kanban", "kanban\n  Todo\n    item1\n"),
+            (
+                "architecture",
+                "architecture-beta\n  service api(server)[API]\n",
+            ),
+            ("zenuml", "zenuml\n  Alice->Bob: Hello\n"),
+            (
+                "treeView",
+                "---\nconfig:\n  treeView:\n    showIcons: true\n---\ntreeView-beta\n  src/\n    App.tsx :::highlight icon(logos:react) ## main component\n    index.js ## entry point\n    styles.css icon(none)\n  data/\n    model.bin icon(logos:mysql)\n.env ## environment variables\nDockerfile\npackage.json\n",
+            ),
+        ];
+        let renderer = merman::Renderer::new();
+        let mut misses = Vec::new();
+        for (family, source) in samples {
+            match renderer.prepare_semantic(source, merman::OperationControl::new()) {
+                Ok(Some(semantic)) if semantic.diagram_type() == family => {}
+                Ok(Some(semantic)) => {
+                    misses.push(format!("{family} parsed as {}", semantic.diagram_type()))
+                }
+                Ok(None) => misses.push(format!("{family} produced no diagram")),
+                Err(error) => misses.push(format!("{family} failed: {error:#}")),
+            }
+        }
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
+
+        // The tree view from notes, including icon markers, has to draw, not only parse.
+        let source = samples
+            .iter()
+            .rev()
+            .find(|(family, _)| *family == "treeView")
+            .map(|(_, source)| *source)
+            .unwrap();
+        let output = renderer
+            .render(merman::RenderRequest::svg(
+                source,
+                merman::OperationControl::new(),
+                merman::SvgRequest::default(),
+            ))
+            .unwrap_or_else(|error| panic!("{error:#}"));
+        let merman::RenderOutput::Svg(Some(svg)) = output else {
+            panic!("tree view produced no SVG");
+        };
+        assert!(svg.svg().contains("<svg"));
+        assert!(svg.svg().contains("App.tsx"));
+    }
+
     #[test]
     fn scales_svg_root_size() {
         assert_eq!(
