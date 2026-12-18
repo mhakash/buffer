@@ -186,6 +186,8 @@ fn accents(theme: &Theme) -> [Hsla; 5] {
 fn chip_labels(svg: &str, theme: &Theme) -> String {
     const OPEN: &str = "<g class=\"edgeLabel\"";
     const PAD: f32 = 8.;
+    /// Taller than one 14px line (21px high).
+    const LINE: f32 = 24.;
     let (fill, stroke) = (hex(diagram_surface(theme)), hex(diagram_border(theme)));
     let mut out = String::with_capacity(svg.len() + 1024);
     let mut rest = svg;
@@ -209,15 +211,19 @@ fn chip_labels(svg: &str, theme: &Theme) -> String {
         if w < 1. || h < 1. {
             continue;
         }
+        // One line: a pill. More: a rounded box, as a pill's ends would cut into the text.
+        let (pad_y, r) = if h > LINE {
+            (4., 8.)
+        } else {
+            (1., h / 2. + 1.)
+        };
         out.push_str(&format!(
-            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" ry=\"{}\" \
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{r}\" ry=\"{r}\" \
              style=\"fill:{fill};stroke:{stroke};stroke-width:1;opacity:1\"/>",
             x - PAD,
-            y - 1.,
+            y - pad_y,
             w + 2. * PAD,
-            h + 2.,
-            h / 2. + 1.,
-            h / 2. + 1.,
+            h + 2. * pad_y,
         ));
         chipped = true;
     }
@@ -226,6 +232,169 @@ fn chip_labels(svg: &str, theme: &Theme) -> String {
         grow_view_box(&mut out, PAD + 1.);
     }
     out
+}
+
+/// Arrowheads point along the edge's last leg into the node. Two merman quirks tilt them:
+/// - It trims the end by the arrow's length, so a bend just before the node leaves the path
+///   ending inside the rounded bend, and `orient="auto"` follows the curve.
+/// - ELK can end a route with a leg that runs along the node's border (down to the top edge,
+///   then sideways on it): hidden by the border, but the arrow follows it.
+///
+/// The route is in `data-points` (base64 JSON). Legs along a node's border are dropped (the
+/// path is redrawn from the route), and every arrow path ends in a straight stub along its
+/// last leg, where the trimmed end belongs.
+fn orient_arrows(svg: &str) -> String {
+    const OPEN: &str = "<path ";
+    /// merman's trim for the flowchart's 8px arrow, whose tip reaches the route's end.
+    const TRIM: f64 = 4.;
+    let boxes = node_boxes(svg);
+    let along_border = |a: &Point, b: &Point| boxes.iter().any(|r| r.has_side_through(a, b));
+    let mut out = String::with_capacity(svg.len() + 2048);
+    let mut rest = svg;
+    while let Some(ix) = rest.find(OPEN) {
+        out.push_str(&rest[..ix]);
+        rest = &rest[ix..];
+        let end = rest.find('>').map_or(rest.len(), |e| e + 1);
+        let mut tag = rest[..end].to_string();
+        rest = &rest[end..];
+        let d = attr(&tag, "marker-end")
+            .filter(|m| m.contains("pointEnd"))
+            .and(attr(&tag, "data-points"))
+            .and_then(|p| data_url::forgiving_base64::decode_to_vec(p.as_bytes()).ok())
+            .and_then(|json| serde_json::from_slice::<Vec<Point>>(&json).ok())
+            .and_then(|mut points| {
+                let mut cut = false;
+                while let [.., a, b] = &points[..]
+                    && points.len() > 2
+                    && along_border(a, b)
+                {
+                    points.pop();
+                    cut = true;
+                }
+                let last = *points.last()?;
+                let prev = points.iter().rev().find(|p| p.dist(&last) > 0.01)?;
+                let len = prev.dist(&last);
+                let (dx, dy) = ((last.x - prev.x) / len, (last.y - prev.y) / len);
+                let tip = Point {
+                    x: last.x - dx * TRIM,
+                    y: last.y - dy * TRIM,
+                };
+                let body = if cut {
+                    *points.last_mut()? = tip;
+                    rounded_path(&points)
+                } else {
+                    format!("{} L{:.3},{:.3}", attr(&tag, "d")?, tip.x, tip.y)
+                };
+                Some(format!(
+                    "{body} M{:.3},{:.3} L{:.3},{:.3}",
+                    tip.x - dx,
+                    tip.y - dy,
+                    tip.x,
+                    tip.y
+                ))
+            });
+        if let Some(d) = d {
+            set_attr(&mut tag, "d", &d);
+        }
+        out.push_str(&tag);
+    }
+    out.push_str(rest);
+    out
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+impl Point {
+    fn dist(&self, other: &Point) -> f64 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
+}
+
+/// A node's box: left, top, right, bottom.
+struct NodeBox([f64; 4]);
+
+impl NodeBox {
+    /// Whether `a`–`b` runs along one of the box's sides.
+    fn has_side_through(&self, a: &Point, b: &Point) -> bool {
+        const NEAR: f64 = 1.;
+        let [l, t, r, bottom] = self.0;
+        let in_x = |p: &Point| p.x > l - NEAR && p.x < r + NEAR;
+        let in_y = |p: &Point| p.y > t - NEAR && p.y < bottom + NEAR;
+        let on = |u: f64, v: f64, side: f64| (u - side).abs() < NEAR && (v - side).abs() < NEAR;
+        (in_x(a) && in_x(b) && (on(a.y, b.y, t) || on(a.y, b.y, bottom)))
+            || (in_y(a) && in_y(b) && (on(a.x, b.x, l) || on(a.x, b.x, r)))
+    }
+}
+
+/// Boxes of the rectangular nodes: `<g class="node …" transform="translate(x, y)"><rect …>`.
+fn node_boxes(svg: &str) -> Vec<NodeBox> {
+    const OPEN: &str = "<g class=\"node";
+    let mut boxes = Vec::new();
+    let mut rest = svg;
+    while let Some(ix) = rest.find(OPEN) {
+        rest = &rest[ix + OPEN.len()..];
+        let Some(end) = rest.find('>') else { break };
+        let (group, after) = (&rest[..end], &rest[end + 1..]);
+        let rect = after
+            .strip_prefix("<rect")
+            .map(|t| &t[..t.find('>').unwrap_or(t.len())]);
+        let offset = attr(group, "transform")
+            .and_then(|t| t.strip_prefix("translate(")?.strip_suffix(')'))
+            .map(|t| t.split([',', ' ']).filter_map(|n| n.parse::<f64>().ok()));
+        let num = |tag: &str, name| attr(tag, name)?.parse::<f64>().ok();
+        let found = rect.zip(offset).and_then(|(rect, mut offset)| {
+            let (cx, cy) = (offset.next()?, offset.next()?);
+            let (x, y) = (cx + num(rect, "x")?, cy + num(rect, "y")?);
+            Some(NodeBox([
+                x,
+                y,
+                x + num(rect, "width")?,
+                y + num(rect, "height")?,
+            ]))
+        });
+        boxes.extend(found);
+    }
+    boxes
+}
+
+/// A route drawn as merman draws it: straight legs, bends rounded off.
+fn rounded_path(points: &[Point]) -> String {
+    const BEND: f64 = 7.071;
+    let Some(first) = points.first() else {
+        return String::new();
+    };
+    let mut d = format!("M{:.3},{:.3}", first.x, first.y);
+    for w in points.windows(3) {
+        let (a, b, c) = (w[0], w[1], w[2]);
+        let (in_len, out_len) = (a.dist(&b), b.dist(&c));
+        if in_len < 0.01 || out_len < 0.01 {
+            d += &format!("L{:.3},{:.3}", b.x, b.y);
+            continue;
+        }
+        let r = BEND.min(in_len / 2.).min(out_len / 2.);
+        let (p, q) = (
+            (
+                b.x - (b.x - a.x) / in_len * r,
+                b.y - (b.y - a.y) / in_len * r,
+            ),
+            (
+                b.x + (c.x - b.x) / out_len * r,
+                b.y + (c.y - b.y) / out_len * r,
+            ),
+        );
+        d += &format!(
+            "L{:.3},{:.3}Q{:.3},{:.3} {:.3},{:.3}",
+            p.0, p.1, b.x, b.y, q.0, q.1
+        );
+    }
+    if let Some(last) = points.last().filter(|_| points.len() > 1) {
+        d += &format!("L{:.3},{:.3}", last.x, last.y);
+    }
+    d
 }
 
 /// Widens the root `viewBox` by `margin` on every side.
@@ -438,6 +607,7 @@ fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<
         .entry(key)
         .or_insert_with(|| {
             let svg = render_mermaid(source, config, text)?;
+            let svg = orient_arrows(&svg);
             let svg = chip_labels(&svg, theme);
             let svg = polish_sequence(&svg, theme);
             let (svg, size) = polish_svg(&svg).ok_or("the renderer returned no size")?;
@@ -753,6 +923,36 @@ mod tests {
         assert!(out.contains(
             "<g class=\"edgeLabel\" transform=\"translate(5, 5)\"><rect x=\"-28\" y=\"-11\" width=\"56\" height=\"22\" rx=\"11\" ry=\"11\""
         ));
+    }
+
+    #[test]
+    fn arrow_follows_the_last_leg() {
+        // (0,0) → (0,10) → (30,10) → (30,12): the trimmed end is inside the last bend.
+        let points =
+            "W3sieCI6MCwieSI6MH0seyJ4IjowLCJ5IjoxMH0seyJ4IjozMCwieSI6MTB9LHsieCI6MzAsInkiOjEyfV0=";
+        let path = format!(
+            "<path d=\"M0,0Q0,10 7,10L29,10\" data-points=\"{points}\" marker-end=\"url(#x_pointEnd)\" />"
+        );
+        assert_eq!(
+            orient_arrows(&path),
+            format!(
+                "<path d=\"M0,0Q0,10 7,10L29,10 L30.000,8.000 M30.000,7.000 L30.000,8.000\" \
+                 data-points=\"{points}\" marker-end=\"url(#x_pointEnd)\" />"
+            )
+        );
+        // Route along the top of a node at y = 20: the last leg (30,20)→(10,20) is dropped.
+        let points = "W3sieCI6MzAsInkiOjB9LHsieCI6MzAsInkiOjIwfSx7IngiOjEwLCJ5IjoyMH1d";
+        let svg = format!(
+            "<path d=\"M30,0L30,20L10,20\" data-points=\"{points}\" marker-end=\"url(#x_pointEnd)\" />\
+             <g class=\"node default\" transform=\"translate(20, 30)\"><rect x=\"-20\" y=\"-10\" width=\"40\" height=\"20\" /></g>"
+        );
+        assert!(
+            orient_arrows(&svg).starts_with(
+                "<path d=\"M30.000,0.000L30.000,16.000 M30.000,15.000 L30.000,16.000\""
+            )
+        );
+        let plain = "<path d=\"M0,0L1,1\" />";
+        assert_eq!(orient_arrows(plain), plain);
     }
 
     #[test]
