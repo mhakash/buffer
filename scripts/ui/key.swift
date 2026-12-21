@@ -1,4 +1,4 @@
-// usage: key text "abc" | key code N [cmd] [shift]   (N = macOS virtual key code: 36 return, 48 tab, 51 delete, 53 esc, 123–126 arrows)
+// usage: key text "abc" | key code N [cmd] [shift] [alt]   (N = macOS virtual key code: 36 return, 48 tab, 51 delete, 53 esc, 123–126 arrows)
 import CoreGraphics
 import Foundation
 let a = CommandLine.arguments
@@ -13,5 +13,5 @@ func post(_ code: CGKeyCode, _ s: String?) {
 }
 if a[1] == "text" { for ch in a[2] { post(0, String(ch)) } }
 // Esc must carry its unicode string or macOS ignores it (see AGENTS.md).
-else { if a.contains("cmd") { flags.insert(.maskCommand) }; if a.contains("shift") { flags.insert(.maskShift) }
+else { if a.contains("cmd") { flags.insert(.maskCommand) }; if a.contains("shift") { flags.insert(.maskShift) }; if a.contains("alt") { flags.insert(.maskAlternate) }
   let c = CGKeyCode(a[2])!; post(c, c == 53 ? "\u{1b}" : nil) }

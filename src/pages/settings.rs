@@ -17,7 +17,9 @@ use gpui_kit::{
 
 use crate::{
     components::{Look, confirm::confirm_delete, fx, icon_button, look_preview},
-    prefs, storage,
+    prefs,
+    slides::{self, theme::SlideTheme},
+    storage,
     tasks::TaskStore,
     theme::{self, Appearance},
     vault::{self, Scope},
@@ -366,6 +368,61 @@ impl SettingsPage {
                     ),
             )
             .child(self.render_diagram_themes(theme, cx))
+            .child(heading("Slides", theme))
+            .child(
+                div()
+                    .pb_3()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(
+                        "How notes look when presented (⌘⌥P). A note can pick its own with a \
+                         theme property.",
+                    ),
+            )
+            .child(self.render_slide_themes(theme, cx))
+    }
+
+    /// The default slide theme: a preview card per theme, the default ringed.
+    fn render_slide_themes(&self, theme: &Theme, cx: &App) -> Div {
+        let current = SlideTheme::default(cx);
+        div()
+            .grid()
+            .grid_cols(3)
+            .gap_3()
+            .children(slides::theme::ALL.into_iter().map(|look| {
+                let selected = look == current;
+                v_flex()
+                    .id(SharedString::from(format!("slide-theme-{}", look.id)))
+                    .rounded_lg()
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(if selected { theme.ring } else { theme.border })
+                    .hover(|card| card.border_color(theme.ring))
+                    .child(slides::theme::preview(look, cx))
+                    .child(
+                        h_flex()
+                            .px_2()
+                            .py_1p5()
+                            .gap_1()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .when(selected, |label| label.font_weight(FontWeight::MEDIUM))
+                            .child(div().flex_1().truncate().child(look.name))
+                            .when(selected, |label| {
+                                label.child(
+                                    Icon::new(IconName::Check)
+                                        .xsmall()
+                                        .text_color(theme.foreground),
+                                )
+                            }),
+                    )
+                    .on_click(move |_, _, cx| {
+                        let id = (look != slides::theme::APP).then(|| look.id.to_string());
+                        prefs::update(cx, |p| p.slide_theme = id);
+                    })
+            }))
     }
 
     /// The diagram theme picker: a preview card per theme, the default ringed.

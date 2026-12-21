@@ -464,6 +464,15 @@ impl NoteTree {
                                             }),
                                     )
                                     .item(
+                                        PopupMenuItem::new("Present")
+                                            .icon(IconName::Presentation)
+                                            .on_click(move |_, window, cx| {
+                                                let action =
+                                                    crate::actions::Present { id: Some(id) };
+                                                window.dispatch_action(Box::new(action), cx);
+                                            }),
+                                    )
+                                    .item(
                                         PopupMenuItem::new("Add sub-page")
                                             .icon(IconName::Plus)
                                             .on_click(move |_, _, cx| {

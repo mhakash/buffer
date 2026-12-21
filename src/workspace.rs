@@ -21,8 +21,8 @@ use gpui_kit::{
 use crate::{
     actions::{
         CloseTab, CloseWindow, CopyLink, DuplicateTab, GoBack, GoForward, NewNote, NewTab, NewTask,
-        NewWorkspace, NextTab, OpenNote, PreviousTab, Search, ShowBlocks, ShowFocus, ShowNotes,
-        ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        NewWorkspace, NextTab, OpenNote, Present, PreviousTab, Search, ShowBlocks, ShowFocus,
+        ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{fx, icon_button, lightbox},
     deeplink::{Link, Route},
@@ -35,6 +35,7 @@ use crate::{
         SettingsPage, SettingsSection, TaskDetail, TasksPage, TreeEvent,
     },
     prefs, session,
+    slides::view::{PresentEvent, Presenter},
     tasks::TaskStore,
     workspaces,
 };
@@ -77,6 +78,8 @@ pub struct Workspace {
     /// Search (⌘P) shows as a modal over the page.
     search: Entity<SearchPanel>,
     search_open: bool,
+    /// A note being presented as slides, over everything.
+    presenter: Option<(Entity<Presenter>, Subscription)>,
     detail: Entity<TaskDetail>,
     /// Root of the workspace the stores were loaded from.
     root: PathBuf,
@@ -280,6 +283,7 @@ impl Workspace {
             settings_open: false,
             search: content.search,
             search_open: false,
+            presenter: None,
             detail: content.detail,
             _clock: clock,
             _session: session,
@@ -306,6 +310,7 @@ impl Workspace {
         self.settings = content.settings;
         self.search = content.search;
         self.search_open = false;
+        self.presenter = None;
         self.detail = content.detail;
         self._subscriptions = content.subscriptions;
         // Its places belong to the old workspace.
@@ -664,6 +669,44 @@ impl Workspace {
         }
         self.focus_page(window, cx);
         self.track(cx);
+        cx.notify();
+    }
+
+    /// Presents note `id` (or the open note on the Notes page) as slides.
+    fn present(&mut self, id: Option<NoteId>, window: &mut Window, cx: &mut Context<Self>) {
+        let id = match id {
+            Some(id) => id,
+            None if self.active == Page::Notes => match self.notes.read(cx).selected() {
+                Some(id) => id,
+                None => return,
+            },
+            None => return,
+        };
+        let store = self.notes.read(cx).store();
+        if !store.read(cx).exists(id) {
+            return;
+        }
+        // The store holds only the open note's text: open it first.
+        if self.active != Page::Notes || self.notes.read(cx).selected() != Some(id) {
+            self.navigate(Page::Notes, window, cx);
+            self.notes
+                .update(cx, |n, cx| n.open_at(id, None, window, cx));
+        }
+        self.settings_open = false;
+        self.search_open = false;
+        let presenter = cx.new(|cx| Presenter::new(id, store, window, cx));
+        let subscription = cx.subscribe_in(
+            &presenter,
+            window,
+            |this, _, event: &PresentEvent, window, cx| match event {
+                PresentEvent::Close => {
+                    this.presenter = None;
+                    this.focus_page(window, cx);
+                    cx.notify();
+                }
+            },
+        );
+        self.presenter = Some((presenter, subscription));
         cx.notify();
     }
 
@@ -1180,6 +1223,18 @@ impl Render for Workspace {
             .id("workspace")
             .track_focus(&self.focus_handle)
             .capture_key_down(lightbox::capture_key)
+            // Presenting: every key drives the slides (⌘Q still quits).
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let Some(presenter) = this.presenter.as_ref().map(|(p, _)| p.clone()) else {
+                    return;
+                };
+                let k = &event.keystroke;
+                if k.modifiers.secondary(cx) && k.key == "q" {
+                    return;
+                }
+                cx.stop_propagation();
+                presenter.update(cx, |p, cx| p.key(event, window, cx));
+            }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.settings_open && event.keystroke.key == "escape" {
                     cx.stop_propagation();
@@ -1218,6 +1273,11 @@ impl Render for Workspace {
                         .update(cx, |n, cx| n.open_at(action.id, section, window, cx));
                 }
             }))
+            .on_action(
+                cx.listener(|this, action: &Present, window, cx| {
+                    this.present(action.id, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &NewNote, window, cx| {
                 this.navigate(Page::Notes, window, cx);
                 this.notes
@@ -1388,6 +1448,7 @@ impl Render for Workspace {
             .when(self.search_open, |this| {
                 this.child(self.render_search(window, &theme, cx))
             })
+            .children(self.presenter.as_ref().map(|(p, _)| p.clone()))
             .children(lightbox::render(window, cx))
     }
 }

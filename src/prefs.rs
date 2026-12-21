@@ -33,6 +33,9 @@ pub struct Prefs {
     /// A diagram can override it (`components::diagram::Look`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagram_theme: Option<String>,
+    /// Default slide theme id (`slides::theme`), or none for **App**. A note can pick its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide_theme: Option<String>,
 }
 
 /// Time display format. File names and backup stamps always use 24-hour (sortable, unique).
@@ -102,6 +105,7 @@ impl Default for Prefs {
             sidebar_width: sidebar_width(),
             time_format: TimeFormat::default(),
             diagram_theme: None,
+            slide_theme: None,
         }
     }
 }

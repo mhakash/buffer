@@ -62,6 +62,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
 - `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page
 - One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks
+- Present any note as full-screen slides (⌘⌥P): `---` or headings split slides, 9 themes, overview, speaker notes with a timer
 
 **Custom blocks**
 - A ```` ```block name ```` fence runs your script (any language) and renders the Markdown it prints or returns
@@ -119,6 +120,7 @@ More in [docs/development.md](docs/development.md).
 |---|---|
 | [Tasks](docs/guide/tasks.md) | Quick add, tabs, task details, Focus timer |
 | [Notes](docs/guide/notes.md) | Notes, the block editor, files, Markdown extras |
+| [Slides](docs/guide/slides.md) | Presenting a note: slide breaks, keys, themes, speaker notes |
 | [Custom blocks](docs/guide/custom-blocks.md) | Writing block scripts, inputs, secrets & config |
 | [Links](docs/guide/links.md) | `buffer://` links: copying, format, opening from elsewhere |
 | [Agents (MCP)](docs/guide/agents.md) | Connecting Cursor or Claude Code, what agents can do |

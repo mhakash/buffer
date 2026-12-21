@@ -13,7 +13,7 @@ Screen recording + Accessibility are granted to the host app, so verify visual c
 | `move PID X Y` | move that app's window (AX) |
 | `raise PID` | bring that app's window to the front (AX), e.g. when another app covers it |
 | `mouse move\|click\|dclick\|rclick X Y`, `mouse drag X Y X2 Y2` | post mouse events (global points; `dclick` sets the click count) |
-| `key text "abc"`, `key code N` | type into the focused app (36 return, 48 tab, 51 delete, 53 esc, 24 `=`); `text` doesn't reach key handlers matching `keystroke.key`: use `code` |
+| `key text "abc"`, `key code N [cmd] [shift] [alt]` | type into the focused app (36 return, 48 tab, 51 delete, 53 esc, 24 `=`); `text` doesn't reach key handlers matching `keystroke.key`: use `code` |
 | `frames IN.mov DIR t…` / `sheet OUT.png COLS imgs…` | pull frames from a recording / contact sheet |
 
 1. Launch: `(BUFFER_DATA_DIR=<scratch>/wd perl -e 'alarm 600; exec @ARGV' ./target/debug/buffer &)` — the alarm guarantees it quits.

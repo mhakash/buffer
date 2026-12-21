@@ -17,6 +17,7 @@ mod pages;
 mod prefs;
 mod search;
 mod session;
+mod slides;
 mod storage;
 mod tasks;
 mod theme;

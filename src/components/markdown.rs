@@ -151,6 +151,34 @@ fn data_image(url: &str) -> Option<Arc<Image>> {
     Some(Arc::new(Image::from_bytes(format, bytes)))
 }
 
+/// [`markdown_view`] in the kit's base text view, which takes a whole style: colors, code and
+/// table looks that don't follow the app theme (slides, on a theme of their own).
+pub fn surface_markdown_view(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    style: gpui_kit::base::text::TextViewStyle,
+    dir: PathBuf,
+) -> gpui_kit::base::text::TextView {
+    let images = dir.clone();
+    let links = dir.clone();
+    gpui_kit::base::text::TextView::markdown(id, text)
+        .style(style)
+        .selectable(false)
+        .image_source(move |uri| resolve_image(uri, &images))
+        .on_link_click(move |url, event, window, cx| {
+            open_link(url, event.position(), &links, window, cx)
+        })
+        .markdown_extensions(MarkdownExtensions::default().frontmatter())
+        .plugin(FrontmatterPlugin)
+        .plugin(MermaidPlugin)
+        .plugin(ImagePlugin { dir: dir.clone() })
+        .plugin(BlockPlugin {
+            dir,
+            style: TextViewStyle::default(),
+            host: None,
+        })
+}
+
 const IMAGE: &str = "image";
 
 /// Paragraphs holding only images render them as blocks that open the full view on click.

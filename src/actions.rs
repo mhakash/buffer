@@ -40,6 +40,13 @@ pub struct OpenNote {
     pub section: Option<String>,
 }
 
+/// Present a note as slides: `id`, or the open note (Notes page).
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, Action)]
+#[action(namespace = buffer, no_json)]
+pub struct Present {
+    pub id: Option<u64>,
+}
+
 /// "Show in Finder", as this OS names its file manager.
 pub const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in Finder"
@@ -107,6 +114,7 @@ pub fn init(cx: &mut App) {
         bind("secondary-\\", ToggleSidebar, cx),
         bind("secondary-p", Search, cx),
         bind("secondary-l", CopyLink, cx),
+        bind("secondary-alt-p", Present::default(), cx),
         bind("secondary-shift-n", NewNote, cx),
         bind("secondary-shift-f", ToggleTimer, cx),
         bind("secondary-,", ShowSettings, cx),
@@ -151,6 +159,8 @@ pub fn init(cx: &mut App) {
             MenuItem::action("Forward", GoForward),
             MenuItem::action("Next Tab", NextTab),
             MenuItem::action("Previous Tab", PreviousTab),
+            MenuItem::separator(),
+            MenuItem::action("Present Note", Present::default()),
             MenuItem::separator(),
             MenuItem::action("Search", Search),
             MenuItem::action("Toggle Sidebar", ToggleSidebar),

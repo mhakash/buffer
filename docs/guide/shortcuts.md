@@ -12,6 +12,7 @@
 | ⌘-click a note in the sidebar | Open it in a new tab (also its **⋯** menu → **Open in new tab**) |
 | ⌘L | Copy a `buffer://` link to what the window shows ([Links](links.md)) |
 | ⌘P | Search notes and tasks ([Search](#search)); also **Search** at the top of the sidebar |
+| ⌘⌥P | Present the open note as slides ([Slides](slides.md#while-presenting) has the keys while presenting) |
 | ⌘\ | Hide/show the sidebar (also the button left of the title bar; drag its right edge to resize, width is remembered) |
 | ⌘⇧F | Start/pause focus timer |
 | Enter / Esc | Add or save / cancel edit |
@@ -53,7 +54,7 @@ default); file names and backups always stay 24-hour. **Live indicators** turns 
 running timer and running blocks (saves battery); they also pause while the window is in the background.
 **Diagrams** picks how Mermaid diagrams look by default, from a preview of each: **Match app** (the
 app's own colors) or one of merman's built-in themes, in the app's light/dark mode when the theme has
-both ([per diagram](notes.md)).
+both ([per diagram](notes.md)). **Slides** picks the default [slide theme](slides.md#themes).
 macOS "Reduce motion" is honoured by every animation.
 
 The palette lives in `themes/buffer.json` ([development](../development.md#themes)).

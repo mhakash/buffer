@@ -19,7 +19,7 @@ Switching reloads every page; a running focus timer is dropped.
 no `path` = the app dir; `blocks_trusted` (omitted = false) lets custom blocks run their scripts.
 A missing file means just the default workspace.
 
-App-level `settings.json` = theme, live indicators on/off (`ambient`), detail-panel width, sidebar width, sidebar hidden, default diagram theme (`diagram_theme`: a merman theme id; absent = match app).
+App-level `settings.json` = theme, live indicators on/off (`ambient`), detail-panel width, sidebar width, sidebar hidden, default diagram theme (`diagram_theme`: a merman theme id; absent = match app), default slide theme (`slide_theme`: a [slide theme](slides.md#themes) id; absent = App).
 
 `session.json` = where you left off, restored at launch: window frame (position, size, full screen, maximized, display UUID; dropped if that display is gone or the frame no longer fits), active page, and per workspace id the open task (+ full page), task tab and category filter, open note, expanded note-tree rows, open block type, open tabs (page + note + task each) and the active one. Saved on window blur/close, quit and every 15 s; deleting it just resets the layout.
 

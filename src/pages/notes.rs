@@ -630,6 +630,18 @@ impl NotesPage {
                 )
                 .child(
                     icon_button(
+                        "note-present",
+                        IconName::Presentation,
+                        theme.muted_foreground,
+                        crate::actions::keys("Present as slides (⌘⌥P)"),
+                    )
+                    .on_click(move |_, window, cx| {
+                        let action = crate::actions::Present { id: Some(id) };
+                        window.dispatch_action(Box::new(action), cx);
+                    }),
+                )
+                .child(
+                    icon_button(
                         "note-delete",
                         IconName::Trash,
                         theme.muted_foreground,
