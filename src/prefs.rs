@@ -36,6 +36,9 @@ pub struct Prefs {
     /// Default slide theme id (`slides::theme`), or none for **App**. A note can pick its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slide_theme: Option<String>,
+    /// The user's own instructions added to the slides prompt for AI (Settings → Prompts).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub slides_prompt: String,
 }
 
 /// Time display format. File names and backup stamps always use 24-hour (sortable, unique).
@@ -106,6 +109,7 @@ impl Default for Prefs {
             time_format: TimeFormat::default(),
             diagram_theme: None,
             slide_theme: None,
+            slides_prompt: String::new(),
         }
     }
 }

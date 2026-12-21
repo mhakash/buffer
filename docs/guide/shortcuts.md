@@ -55,6 +55,7 @@ running timer and running blocks (saves battery); they also pause while the wind
 **Diagrams** picks how Mermaid diagrams look by default, from a preview of each: **Match app** (the
 app's own colors) or one of merman's built-in themes, in the app's light/dark mode when the theme has
 both ([per diagram](notes.md)). **Slides** picks the default [slide theme](slides.md#themes).
-macOS "Reduce motion" is honoured by every animation.
+macOS "Reduce motion" is honoured by every animation. Settings → **Prompts** shows the prompt Buffer
+gives an AI to write slides and keeps your own instructions for it ([Slides](slides.md#writing-slides)).
 
 The palette lives in `themes/buffer.json` ([development](../development.md#themes)).

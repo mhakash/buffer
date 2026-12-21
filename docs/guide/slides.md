@@ -14,7 +14,9 @@ written for those mostly work.
 note's **⋯** menu in the sidebar, or **File**) copies instructions covering everything below.
 Paste them into Claude, ChatGPT, Cursor or any LLM with what the talk is about (or your notes),
 then paste the Markdown it returns into a note's **Markdown** mode. An agent with Buffer's
-[MCP tools](agents.md) can create the note itself.
+[MCP tools](agents.md) can create the note itself. **Settings → Prompts** shows the built-in
+prompt (**Show**, **Copy**) and keeps **Your instructions** (theme, tone, length, audience…),
+added after it every time it's copied; they win where they differ from its guidance.
 
 | In the note | On the slides |
 |---|---|

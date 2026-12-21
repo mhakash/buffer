@@ -21,10 +21,24 @@
 /// example deck.
 pub const PROMPT: &str = include_str!("prompt.md");
 
-/// Puts [`PROMPT`] on the clipboard and says so.
+/// [`PROMPT`] followed by the user's own instructions, when there are any.
+pub fn prompt(extra: &str) -> String {
+    let extra = extra.trim();
+    if extra.is_empty() {
+        return PROMPT.to_string();
+    }
+    format!(
+        "{}\n\n## The user's own instructions\n\nFollow these too. Where they conflict with the \
+         guidance above, they win; the **Rule** items still hold.\n\n{extra}\n",
+        PROMPT.trim_end()
+    )
+}
+
+/// Puts the slides prompt (with Settings → Prompts' instructions) on the clipboard and says so.
 pub fn copy_prompt(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
     use gpui_kit::component::WindowExt;
-    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(PROMPT.to_string()));
+    let text = prompt(&crate::prefs::get(cx).slides_prompt);
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
     window.push_notification(
         "Slides prompt copied: paste it into your AI tool with what the deck is about",
         cx,
@@ -1211,6 +1225,14 @@ mod tests {
         assert_eq!(code.map(|c| c.highlights.len()), Some(2));
         assert!(!deck.slides[6].notes.is_empty());
         assert_eq!(deck.slides[7].steps, 1);
+    }
+
+    #[test]
+    fn prompt_with_user_instructions() {
+        assert_eq!(prompt("  \n"), PROMPT);
+        let full = prompt("Use the night theme.\n");
+        assert!(full.starts_with(PROMPT.trim_end()));
+        assert!(full.ends_with("## The user's own instructions\n\nFollow these too. Where they conflict with the guidance above, they win; the **Rule** items still hold.\n\nUse the night theme.\n"));
     }
 
     fn texts(blocks: &[Block]) -> Vec<String> {

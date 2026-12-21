@@ -5,7 +5,7 @@ use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Theme,
     button::{Button, ButtonVariants},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
     switch::Switch,
     tab::{Tab, TabBar},
     v_flex,
@@ -37,6 +37,7 @@ const VAULT_NAME_W: f32 = 180.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Preferences,
+    Prompts,
     Workspaces,
     Secrets,
     General,
@@ -45,7 +46,12 @@ pub enum Section {
 
 impl Section {
     /// App-wide sections, under "Buffer" in the nav.
-    const APP: [Section; 3] = [Section::Preferences, Section::Workspaces, Section::Secrets];
+    const APP: [Section; 4] = [
+        Section::Preferences,
+        Section::Prompts,
+        Section::Workspaces,
+        Section::Secrets,
+    ];
     /// Sections of the active workspace, under its name.
     const WORKSPACE: [Section; 2] = [Section::General, Section::Categories];
 
@@ -53,6 +59,7 @@ impl Section {
     pub fn key(self) -> &'static str {
         match self {
             Section::Preferences => "preferences",
+            Section::Prompts => "prompts",
             Section::Workspaces => "workspaces",
             Section::Secrets => "secrets",
             Section::General => "general",
@@ -70,6 +77,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Section::Preferences => "Preferences",
+            Section::Prompts => "Prompts",
             Section::Workspaces => "Workspaces",
             Section::Secrets => "Secrets & config",
             Section::General => "General",
@@ -80,6 +88,7 @@ impl Section {
     fn icon(self) -> IconName {
         match self {
             Section::Preferences => IconName::SlidersHorizontal,
+            Section::Prompts => IconName::Brain,
             Section::Workspaces => IconName::Folders,
             Section::Secrets => IconName::KeyRound,
             Section::General => IconName::Settings,
@@ -90,6 +99,9 @@ impl Section {
     fn subtitle(self) -> &'static str {
         match self {
             Section::Preferences => "Choose how Buffer looks and moves",
+            Section::Prompts => {
+                "What Buffer gives an AI (Claude, ChatGPT, Cursor…) so it writes for this app"
+            }
             Section::Workspaces => {
                 "Each workspace keeps its tasks, notes and focus history in its own folder"
             }
@@ -124,6 +136,9 @@ pub struct SettingsPage {
     vault_value: Entity<InputState>,
     vault_secret: bool,
     vault_error: Option<SharedString>,
+    /// Prompts: the user's own instructions for the slides prompt; the built-in prompt shown.
+    slides_prompt: Entity<TextareaState>,
+    show_slides_prompt: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -143,7 +158,26 @@ impl SettingsPage {
             cx.new(|cx| InputState::new(window, cx).placeholder("New workspace name, then Enter"));
         let vault_name = cx.new(|cx| InputState::new(window, cx).placeholder("NAME"));
         let vault_value = cx.new(|cx| InputState::new(window, cx).placeholder("Value"));
+        let slides_prompt = cx.new(|cx| {
+            let mut state = TextareaState::new(window, cx)
+                .auto_grow(4, 20)
+                .placeholder("e.g. Use the night theme. Notes on every slide.");
+            state.set_value(prefs::get(cx).slides_prompt.clone(), window, cx);
+            state
+        });
         let subscriptions = vec![
+            cx.subscribe_in(
+                &slides_prompt,
+                window,
+                |_, input, event: &InputEvent, _, cx| {
+                    if let InputEvent::Change = event {
+                        let text = input.read(cx).value().to_string();
+                        if prefs::get(cx).slides_prompt != text {
+                            prefs::update(cx, |p| p.slides_prompt = text);
+                        }
+                    }
+                },
+            ),
             cx.subscribe_in(
                 &workspace_name,
                 window,
@@ -209,6 +243,8 @@ impl SettingsPage {
             vault_value,
             vault_secret: false,
             vault_error: None,
+            slides_prompt,
+            show_slides_prompt: false,
             _subscriptions: subscriptions,
         }
     }
@@ -605,6 +641,89 @@ impl SettingsPage {
             )
     }
 
+    fn render_prompts(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let shown = self.show_slides_prompt;
+        let button = |id: &'static str, label: &'static str| {
+            Button::new(id)
+                .secondary()
+                .small()
+                .rounded(crate::components::CONTROL)
+                .label(label)
+        };
+        v_flex()
+            .child(heading("Slides", theme))
+            .child(row(
+                "Built-in prompt",
+                Some(
+                    "Teaches an AI the slide syntax and how to write a good deck. Copy slides \
+                     prompt for AI (a note's ⋯ menu) copies it with your instructions below.",
+                ),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button("slides-prompt-show", if shown { "Hide" } else { "Show" }).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.show_slides_prompt = !this.show_slides_prompt;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        button("slides-prompt-copy", "Copy")
+                            .on_click(|_, window, cx| slides::copy_prompt(window, cx)),
+                    ),
+                theme,
+            ))
+            .when(shown, |this| {
+                this.child(
+                    div()
+                        .id("slides-prompt")
+                        .mt_1()
+                        .max_h(px(420.))
+                        .overflow_y_scroll()
+                        .px_4()
+                        .py_3()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.secondary)
+                        .text_sm()
+                        .child(crate::components::markdown_view(
+                            "slides-prompt-text",
+                            slides::PROMPT,
+                            crate::components::markdown_style(),
+                            std::path::PathBuf::new(),
+                        )),
+                )
+            })
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .pt_4()
+                    .child(div().text_sm().child("Your instructions"))
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(
+                        "Added after the built-in prompt every time you copy it: your \
+                                 theme, tone, length, audience, company style. They win where \
+                                 they differ from the built-in guidance.",
+                    ))
+                    .child(
+                        div()
+                            .mt_2()
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(
+                                Textarea::new(&self.slides_prompt)
+                                    .appearance(false)
+                                    .with_size(gpui_kit::component::Size::XSmall)
+                                    .text_size(px(13.)),
+                            ),
+                    ),
+            )
+    }
+
     fn render_general(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let data_dir = storage::data_dir();
         v_flex()
@@ -995,6 +1114,7 @@ impl Render for SettingsPage {
         let section = self.section;
         let body = match section {
             Section::Preferences => self.render_preferences(&theme, cx),
+            Section::Prompts => self.render_prompts(&theme, cx),
             Section::Workspaces => self.render_workspaces(&theme, cx),
             Section::Secrets => self.render_vault(&theme, cx),
             Section::General => self.render_general(&theme, cx),
