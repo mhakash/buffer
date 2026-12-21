@@ -17,6 +17,7 @@
 //! | `![bg](img)`, `![bg left 40%](img)` | background / side image; `![w:400](img)` a sized image |
 
 pub mod audience;
+pub mod export;
 pub mod render;
 pub mod show;
 pub mod theme;

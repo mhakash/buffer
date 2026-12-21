@@ -97,6 +97,11 @@ impl Download {
         }
     }
 
+    /// The image's bytes, as stored (blocks: may fetch a URL).
+    pub fn bytes(&self) -> anyhow::Result<Vec<u8>> {
+        self.origin.load()
+    }
+
     /// SVG only for SVGs: a bitmap can't become one.
     pub fn formats(&self) -> &'static [DownloadFormat] {
         let svg = match &self.origin {

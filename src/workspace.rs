@@ -20,9 +20,9 @@ use gpui_kit::{
 
 use crate::{
     actions::{
-        CloseTab, CloseWindow, CopyLink, DuplicateTab, GoBack, GoForward, NewNote, NewTab, NewTask,
-        NewWorkspace, NextTab, OpenNote, Present, PreviousTab, Search, ShowBlocks, ShowFocus,
-        ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        CloseTab, CloseWindow, CopyLink, DuplicateTab, ExportSlides, GoBack, GoForward, NewNote,
+        NewTab, NewTask, NewWorkspace, NextTab, OpenNote, Present, PreviousTab, Search, ShowBlocks,
+        ShowFocus, ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{fx, icon_button, lightbox},
     deeplink::{Link, Route},
@@ -672,6 +672,33 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Exports note `id`'s slides (or the open note's, on the Notes page) as a file.
+    fn export_slides(
+        &mut self,
+        action: &ExportSlides,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = match action.id {
+            Some(id) => id,
+            None if self.active == Page::Notes => match self.notes.read(cx).selected() {
+                Some(id) => id,
+                None => return,
+            },
+            None => return,
+        };
+        let store = self.notes.read(cx).store();
+        if !store.read(cx).exists(id) {
+            return;
+        }
+        let format = if action.pptx {
+            crate::slides::export::Format::Pptx
+        } else {
+            crate::slides::export::Format::Pdf
+        };
+        crate::slides::export::export(id, &store, format, window, cx);
+    }
+
     /// Presents note `id` (or the open note on the Notes page) as slides.
     fn present(&mut self, id: Option<NoteId>, window: &mut Window, cx: &mut Context<Self>) {
         let id = match id {
@@ -1278,6 +1305,9 @@ impl Render for Workspace {
                     this.present(action.id, window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, action: &ExportSlides, window, cx| {
+                this.export_slides(action, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| {
                 this.navigate(Page::Notes, window, cx);
                 this.notes

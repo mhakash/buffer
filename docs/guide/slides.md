@@ -129,6 +129,24 @@ against `duration` (amber under two minutes, red when over) and the clock.
 there full screen; on one screen it is a plain window to share in a video call while you keep the
 presenter view. Keys typed in it drive the show too; F there makes it full screen.
 
+## Export
+
+**File → Export Slides as PDF…** / **as PowerPoint…**, or the same items in a note's **⋯** menu in
+the sidebar; the note needn't be open. Each slide is exported fully built, in its own theme;
+hidden slides are left out.
+
+| | PDF | PowerPoint (.pptx) |
+|---|---|---|
+| Text | Vector, fonts embedded | Editable text boxes in the same fonts |
+| Links | Clickable | Clickable |
+| Tables | Drawn | Real tables |
+| Speaker notes | — | Notes pages |
+| Navigation | A bookmark per slide | — |
+
+Builds, transitions and code-walkthrough highlights are not exported. Mermaid diagrams export as
+pictures, custom blocks as their source, SVG images not at all. A PowerPoint file shows the
+fonts installed on the machine that opens it, so line breaks can differ slightly from the app.
+
 ## Themes
 
 **App** (the app's light or dark colors), **White**, **Black**, **Paper** (serif), **Night**,

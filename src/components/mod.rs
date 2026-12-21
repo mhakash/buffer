@@ -19,7 +19,7 @@ pub use assets::Assets;
 pub use block_controls::{BlockHost, preview_controls};
 pub use chip::{CONTROL, category_tag, chip, icon_button};
 pub use diagram::{
-    Look, diagram_download, diagram_look, look_preview, open_mermaid, set_diagram_look,
+    Look, diagram_download, diagram_look, diagram_png, look_preview, open_mermaid, set_diagram_look,
 };
 pub use download::Download;
 pub use drag_scroll::DragScroll;

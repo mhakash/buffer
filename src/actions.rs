@@ -47,6 +47,15 @@ pub struct Present {
     pub id: Option<u64>,
 }
 
+/// Export a note's slides as a file: `id`, or the open note (Notes page); PowerPoint with
+/// `pptx`, else PDF.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, Action)]
+#[action(namespace = buffer, no_json)]
+pub struct ExportSlides {
+    pub id: Option<u64>,
+    pub pptx: bool,
+}
+
 /// "Show in Finder", as this OS names its file manager.
 pub const SHOW_IN_FOLDER: &str = if cfg!(target_os = "macos") {
     "Show in Finder"
@@ -145,6 +154,16 @@ pub fn init(cx: &mut App) {
             MenuItem::action("New Tab", NewTab),
             MenuItem::action("Duplicate Tab", DuplicateTab),
             MenuItem::action("Copy Link", CopyLink),
+            MenuItem::separator(),
+            MenuItem::action("Export Slides as PDF…", ExportSlides::default()),
+            MenuItem::action(
+                "Export Slides as PowerPoint…",
+                ExportSlides {
+                    id: None,
+                    pptx: true,
+                },
+            ),
+            MenuItem::separator(),
             MenuItem::action("Close Tab", CloseTab),
             MenuItem::action("Close Window", CloseWindow),
         ]),

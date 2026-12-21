@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.54.0"
+version = "0.55.0"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -28,6 +28,15 @@ merman = "=0.12.5"
 # Image downloads (convert to PNG/JPG/WebP; read what notes show): the version and codecs
 # GPUI already builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+# Slide export: PDF (vector, selectable text, subset fonts) through krilla; slides are laid out
+# with system fonts found by fontdb and measured with ttf-parser; Markdown inline parsing by
+# pulldown-cmark; PPTX is written as XML into a zip (flate2 + crc32fast).
+krilla = { version = "0.8", default-features = false, features = ["simple-text", "raster-images"] }
+fontdb = "0.23"
+ttf-parser = "0.25"
+pulldown-cmark = { version = "0.13", default-features = false }
+flate2 = "1"
+crc32fast = "1"
 
 [target.'cfg(windows)'.dependencies]
 # The MCP socket: AF_UNIX sockets (Windows 10 1803+) with std's `UnixStream`/`UnixListener` API,

@@ -62,7 +62,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
 - `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page
 - One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks
-- Present any note as slides (⌘⌥P): `---` or headings split slides; builds, columns, code walkthroughs, layouts and background images; presenter view with notes, next slide and timer; audience window for a second display or a call; laser and pen; 9 themes
+- Present any note as slides (⌘⌥P): `---` or headings split slides; builds, columns, code walkthroughs, layouts and background images; presenter view with notes, next slide and timer; audience window for a second display or a call; laser and pen; 9 themes; export to PDF or PowerPoint
 
 **Custom blocks**
 - A ```` ```block name ```` fence runs your script (any language) and renders the Markdown it prints or returns
@@ -120,7 +120,7 @@ More in [docs/development.md](docs/development.md).
 |---|---|
 | [Tasks](docs/guide/tasks.md) | Quick add, tabs, task details, Focus timer |
 | [Notes](docs/guide/notes.md) | Notes, the block editor, files, Markdown extras |
-| [Slides](docs/guide/slides.md) | Presenting a note: slide syntax (builds, columns, images, directives), keys, presenter view, themes |
+| [Slides](docs/guide/slides.md) | Presenting a note: slide syntax (builds, columns, images, directives), keys, presenter view, export, themes |
 | [Custom blocks](docs/guide/custom-blocks.md) | Writing block scripts, inputs, secrets & config |
 | [Links](docs/guide/links.md) | `buffer://` links: copying, format, opening from elsewhere |
 | [Agents (MCP)](docs/guide/agents.md) | Connecting Cursor or Claude Code, what agents can do |

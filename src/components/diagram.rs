@@ -1203,6 +1203,25 @@ pub fn diagram_download(source: &str, cx: &App) -> Option<Download> {
     Some(Download::svg(framed_svg(&diagram), DIAGRAM_NAME))
 }
 
+/// The diagram drawn from `source` as a PNG at twice its size, on its card surface (slide
+/// export); `None` when it doesn't parse.
+pub fn diagram_png(source: &str, cx: &App) -> Option<Vec<u8>> {
+    let diagram = render_diagram(
+        source,
+        cx.theme(),
+        Look::default(cx),
+        cx.text_system().clone(),
+    )
+    .ok()?;
+    let svg = framed_svg(&diagram);
+    super::download::encode(
+        svg.as_bytes(),
+        super::download::DownloadFormat::Png,
+        &cx.svg_renderer(),
+    )
+    .ok()
+}
+
 /// A standalone SVG of the diagram on its card surface: its own canvas is transparent and
 /// its text is the theme's foreground, which could vanish on a viewer's background.
 fn framed_svg(diagram: &Rendered) -> String {

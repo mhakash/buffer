@@ -49,6 +49,7 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Pointer cursor over part of a text | hitboxes from `TextLayout::position_for_index` in a `canvas` prepaint, `set_cursor_style` in paint (`link_cursor` in `editor/rich/element.rs`) |
 | Trackpad pinch / ⌘-scroll zoom | `.on_pinch` (`PinchEvent.delta`, macOS `magnifyWithEvent`) and `.on_scroll` with `modifiers.platform\|control`; see `components/lightbox.rs` |
 | An image's natural size before layout | `window.use_asset::<ImgResourceLoader>` / `Image::use_render_image` → `RenderImage::size(0)` in device px; SVG ones are 2× (`render_size` is private), see `lightbox::natural_size` |
+| Rendering a view to an image or file (export) | GPUI can't: `render_to_image` is test-support only. Lay out yourself (`slides/export/`); SVG → PNG works via `cx.svg_renderer()` (`components::diagram_png`) |
 | Focus after page switch | `Workspace::navigate` must focus something rendered (composer or workspace handle) or actions stop dispatching |
 
 ## Windows

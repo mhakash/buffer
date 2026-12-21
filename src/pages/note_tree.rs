@@ -473,6 +473,28 @@ impl NoteTree {
                                             }),
                                     )
                                     .item(
+                                        PopupMenuItem::new("Export slides as PDF")
+                                            .icon(IconName::Download)
+                                            .on_click(move |_, window, cx| {
+                                                let action = crate::actions::ExportSlides {
+                                                    id: Some(id),
+                                                    pptx: false,
+                                                };
+                                                window.dispatch_action(Box::new(action), cx);
+                                            }),
+                                    )
+                                    .item(
+                                        PopupMenuItem::new("Export slides as PowerPoint")
+                                            .icon(IconName::Download)
+                                            .on_click(move |_, window, cx| {
+                                                let action = crate::actions::ExportSlides {
+                                                    id: Some(id),
+                                                    pptx: true,
+                                                };
+                                                window.dispatch_action(Box::new(action), cx);
+                                            }),
+                                    )
+                                    .item(
                                         PopupMenuItem::new("Add sub-page")
                                             .icon(IconName::Plus)
                                             .on_click(move |_, _, cx| {

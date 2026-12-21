@@ -128,20 +128,7 @@ impl Show {
         if text == self.text && !self.deck.slides.is_empty() {
             return;
         }
-        let props: Vec<(String, String)> = store
-            .note(self.note)
-            .map(|n| {
-                n.props
-                    .iter()
-                    .map(|p| (p.name.clone(), p.value.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        self.deck = parse(
-            &title_of(text),
-            split(text).content,
-            props.iter().map(|(k, v)| (k.as_str(), v.as_str())),
-        );
+        self.deck = deck_of(store, self.note, text);
         self.title = title_of(text);
         self.text = text.to_string();
         self.index = self.index.min(self.deck.slides.len() - 1);
@@ -160,38 +147,12 @@ impl Show {
 
     /// The deck's look: picked while presenting, else the note's, else the Settings default.
     pub fn deck_theme(&self, cx: &App) -> SlideTheme {
-        self.chosen
-            .or_else(|| {
-                self.deck
-                    .settings
-                    .theme
-                    .as_deref()
-                    .and_then(SlideTheme::find)
-            })
-            .unwrap_or_else(|| SlideTheme::default(cx))
+        self.chosen.unwrap_or_else(|| deck_theme(&self.deck, cx))
     }
 
     /// Slide `ix`'s colors: its own theme and background over the deck's.
     pub fn colors(&self, ix: usize, cx: &App) -> Colors {
-        let slide = &self.deck.slides[ix];
-        let theme = slide
-            .theme
-            .as_deref()
-            .and_then(SlideTheme::find)
-            .unwrap_or_else(|| self.deck_theme(cx));
-        let mut colors = theme.colors(cx);
-        if let Some(bg) = slide.background.as_deref().and_then(theme::parse_color) {
-            colors = colors.on(bg);
-        }
-        if slide
-            .image
-            .as_ref()
-            .is_some_and(|i| i.dim && i.side == super::Side::Full)
-        {
-            colors = colors.on(gpui_kit::black());
-            colors.bg = colors.bg.opacity(0.);
-        }
-        colors
+        slide_colors(&self.deck, ix, self.deck_theme(cx), cx)
     }
 
     fn first_shown(&self) -> usize {
@@ -437,4 +398,54 @@ pub fn key_name(k: &Keystroke) -> String {
         }
         _ => k.key.clone(),
     }
+}
+
+/// Note `note`'s deck from its text (`text`) and properties.
+pub fn deck_of(store: &NoteStore, note: NoteId, text: &str) -> Deck {
+    let props: Vec<(String, String)> = store
+        .note(note)
+        .map(|n| {
+            n.props
+                .iter()
+                .map(|p| (p.name.clone(), p.value.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    parse(
+        &title_of(text),
+        split(text).content,
+        props.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+    )
+}
+
+/// The look a deck shows in when not presenting: its own theme, else the Settings default.
+pub fn deck_theme(deck: &Deck, cx: &App) -> SlideTheme {
+    deck.settings
+        .theme
+        .as_deref()
+        .and_then(SlideTheme::find)
+        .unwrap_or_else(|| SlideTheme::default(cx))
+}
+
+/// Slide `ix`'s colors: its own theme and background over the deck's `theme`.
+pub fn slide_colors(deck: &Deck, ix: usize, theme: SlideTheme, cx: &App) -> Colors {
+    let slide = &deck.slides[ix];
+    let theme = slide
+        .theme
+        .as_deref()
+        .and_then(SlideTheme::find)
+        .unwrap_or(theme);
+    let mut colors = theme.colors(cx);
+    if let Some(bg) = slide.background.as_deref().and_then(theme::parse_color) {
+        colors = colors.on(bg);
+    }
+    if slide
+        .image
+        .as_ref()
+        .is_some_and(|i| i.dim && i.side == super::Side::Full)
+    {
+        colors = colors.on(gpui_kit::black());
+        colors.bg = colors.bg.opacity(0.);
+    }
+    colors
 }
