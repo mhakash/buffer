@@ -665,6 +665,27 @@ impl NotesPage {
                 )
                 .child(
                     icon_button(
+                        "note-export",
+                        IconName::Download,
+                        theme.muted_foreground,
+                        "Export slides",
+                    )
+                    .dropdown_menu(move |menu, _, _| {
+                        let export = |label: &'static str, pptx: bool| {
+                            PopupMenuItem::new(label).icon(IconName::Download).on_click(
+                                move |_, window, cx| {
+                                    let action =
+                                        crate::actions::ExportSlides { id: Some(id), pptx };
+                                    window.dispatch_action(Box::new(action), cx);
+                                },
+                            )
+                        };
+                        menu.item(export("Export slides as PDF", false))
+                            .item(export("Export slides as PowerPoint", true))
+                    }),
+                )
+                .child(
+                    icon_button(
                         "note-delete",
                         IconName::Trash,
                         theme.muted_foreground,
