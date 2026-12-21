@@ -14,10 +14,15 @@ use gpui_kit::{
     point, prelude::FluentBuilder, px, size,
 };
 
-use super::inline::Marks;
+use super::inline::{Marks, PAD_LEN, Pads};
 use super::state::{Format, RichTextState};
 
 const CARET_W: f32 = 2.;
+/// Inline code background: the gap it leaves to the text around it (it fills its pads up to
+/// that), corner radius, and the share of the line height left above and below it.
+const CODE_GAP_X: f32 = 1.;
+const CODE_RADIUS: f32 = 4.;
+const CODE_INSET_Y: f32 = 0.1;
 
 #[derive(IntoElement)]
 pub struct RichText {
@@ -36,17 +41,71 @@ impl RichText {
 /// editing doesn't change how it looks.
 pub fn rich_text_view(source: &str, theme: &Theme) -> impl IntoElement + use<> {
     let inline = super::inline::Inline::parse(source);
+    let code = inline.code_ranges();
+    let pads = Pads::around(&code);
+    let drawn = pads.draw(&inline.display);
     let (runs, fonts) = highlights(&inline.display, &inline.styles, None, theme);
-    let links = link_ranges(&inline.styles);
-    let styled = StyledText::new(inline.display.clone())
-        .with_highlights(runs)
-        .with_font_family_overrides(fonts);
+    let links = drawn_ranges(&pads, link_ranges(&inline.styles));
+    let styled = StyledText::new(drawn.clone())
+        .with_highlights(drawn_runs(&pads, runs))
+        .with_font_family_overrides(drawn_runs(&pads, fonts));
     let layout = styled.layout().clone();
     div()
         .relative()
         .w_full()
+        .child(code_backgrounds(
+            layout.clone(),
+            drawn.clone(),
+            drawn_ranges(&pads, code),
+            theme.accent,
+        ))
         .child(styled)
-        .child(link_cursor(layout, inline.display, links, false))
+        .child(link_cursor(layout, drawn, links, false))
+}
+
+/// Display ranges as laid out (pads in).
+fn drawn_ranges(pads: &Pads, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.iter().map(|r| pads.range(r)).collect()
+}
+
+fn drawn_runs<T>(pads: &Pads, runs: Vec<(Range<usize>, T)>) -> Vec<(Range<usize>, T)> {
+    runs.into_iter().map(|(r, t)| (pads.range(&r), t)).collect()
+}
+
+/// Rounded boxes behind inline code (drawn ranges of its glyphs), across its pads and shorter
+/// than the line (a highlight run can only fill the glyphs' exact rectangle). Painted once the
+/// text is laid out, so the element goes before the text.
+fn code_backgrounds(
+    layout: TextLayout,
+    display: String,
+    ranges: Vec<Range<usize>>,
+    color: gpui_kit::Hsla,
+) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            if ranges.is_empty() {
+                return;
+            }
+            let inset = layout.line_height() * CODE_INSET_Y;
+            let padded: Vec<Range<usize>> = ranges
+                .iter()
+                .map(|r| r.start.saturating_sub(PAD_LEN)..(r.end + PAD_LEN).min(display.len()))
+                .collect();
+            for b in span_boxes(&layout, &display, &padded) {
+                let bounds = Bounds::new(
+                    point(b.origin.x + px(CODE_GAP_X), b.origin.y + inset),
+                    size(
+                        b.size.width - px(2. * CODE_GAP_X),
+                        b.size.height - inset * 2.,
+                    ),
+                );
+                window.paint_quad(fill(bounds, color).corner_radii(px(CODE_RADIUS)));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 fn link_ranges(styles: &[(Range<usize>, Marks)]) -> Vec<Range<usize>> {
@@ -67,7 +126,7 @@ fn link_cursor(
 ) -> impl IntoElement {
     canvas(
         move |_, window, _| {
-            link_boxes(&layout, &display, &links)
+            span_boxes(&layout, &display, &links)
                 .into_iter()
                 .map(|b| window.insert_hitbox(b, HitboxBehavior::Normal))
                 .collect::<Vec<_>>()
@@ -88,8 +147,8 @@ fn link_cursor(
     .size_full()
 }
 
-/// Where the link text is drawn: one box per link per visual line.
-fn link_boxes(layout: &TextLayout, display: &str, links: &[Range<usize>]) -> Vec<Bounds<Pixels>> {
+/// Where the text of each range is drawn: one box per range per visual line.
+fn span_boxes(layout: &TextLayout, display: &str, links: &[Range<usize>]) -> Vec<Bounds<Pixels>> {
     let lh = layout.line_height();
     let mut out = Vec::new();
     for range in links {
@@ -133,6 +192,7 @@ impl RenderOnce for RichText {
         let state = self.state.read(cx);
         let display = state.display().to_string();
         let focus = state.focus_handle.clone();
+        let pads = Pads::around(&state.inline.code_ranges());
         let (text, highlights, fonts): (SharedString, _, _) = if display.is_empty() {
             let placeholder = if state.placeholder.is_empty() {
                 SharedString::from(" ")
@@ -148,14 +208,19 @@ impl RenderOnce for RichText {
         } else {
             let (highlights, fonts) =
                 highlights(&display, &state.inline.styles, state.marked.clone(), &theme);
-            (display.clone().into(), highlights, fonts)
+            (
+                pads.draw(&display).into(),
+                drawn_runs(&pads, highlights),
+                drawn_runs(&pads, fonts),
+            )
         };
+        let drawn = text.to_string();
         let styled = StyledText::new(text)
             .with_highlights(highlights)
             .with_font_family_overrides(fonts);
         let layout = styled.layout().clone();
-        let links = link_ranges(&state.inline.styles);
-        let display_for_links = state.display().to_string();
+        let links = drawn_ranges(&pads, link_ranges(&state.inline.styles));
+        let codes = drawn_ranges(&pads, state.inline.code_ranges());
         let card = focus
             .is_focused(window)
             .then(|| state.link_card())
@@ -167,7 +232,7 @@ impl RenderOnce for RichText {
             .flatten()
             .map(|(marks, at)| format_bar(&self.state, marks, at, &theme));
         self.state
-            .update(cx, |s, _| s.layout = Some((layout.clone(), display)));
+            .update(cx, |s, _| s.layout = Some((layout.clone(), display, pads)));
 
         let s = &self.state;
         let selection = self.state.clone();
@@ -224,7 +289,14 @@ impl RenderOnce for RichText {
                 MouseButton::Left,
                 window.listener_for(s, RichTextState::on_mouse_down),
             )
-            // Behind the text: the selection (prepaint has laid the text out by now).
+            // Behind the text: code backgrounds, then the selection (prepaint has laid the
+            // text out by now).
+            .child(code_backgrounds(
+                layout.clone(),
+                drawn.clone(),
+                codes,
+                theme.accent,
+            ))
             .child(
                 canvas(
                     |_, _, _| {},
@@ -236,7 +308,7 @@ impl RenderOnce for RichText {
                 .size_full(),
             )
             .child(styled)
-            .child(link_cursor(layout.clone(), display_for_links, links, true))
+            .child(link_cursor(layout.clone(), drawn, links, true))
             // On top: the caret, platform text input and drag-selection.
             .child(
                 canvas(
@@ -609,7 +681,9 @@ fn highlights(
             });
         }
         if marks.code {
-            h.background_color = Some(theme.accent);
+            // The real background is `code_backgrounds`; this keeps code a run of its own,
+            // which the mono font override needs.
+            h.background_color = Some(gpui_kit::transparent_black());
             fonts.push((range.clone(), theme.mono_font_family.clone()));
         }
         if marks.mention {

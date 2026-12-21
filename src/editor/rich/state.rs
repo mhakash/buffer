@@ -23,7 +23,7 @@ use gpui_kit::{
     UTF16Selection, Window, point, px, size,
 };
 
-use super::inline::{self, Bias, Inline};
+use super::inline::{self, Bias, Inline, Pads};
 
 /// Clipboard metadata prefix: the copied text's Markdown source.
 const MARKDOWN: &str = "buffer-markdown:";
@@ -59,8 +59,9 @@ pub struct RichTextState {
     caret_src: Option<usize>,
     /// IME composition, display offsets.
     pub(super) marked: Option<Range<usize>>,
-    /// Layout of the last frame, and the text it was made for.
-    pub(super) layout: Option<(TextLayout, String)>,
+    /// Layout of the last frame, the display text it was made for, and the pads drawn around
+    /// inline code in it (layout offsets are drawn offsets: map through them).
+    pub(super) layout: Option<(TextLayout, String, Pads)>,
     pub(super) bounds: Option<Bounds<Pixels>>,
     pub(super) selecting: bool,
     /// No click or edit since the text was loaded: a click on a link follows it.
@@ -514,14 +515,14 @@ impl RichTextState {
     /// the last frame's layout, which may predate text typed after `s` (that doesn't move it).
     pub fn point_below(&self, s: usize) -> Option<Point<Pixels>> {
         let d = self.inline.to_display(s.min(self.source.len()));
-        let (layout, text) = self.layout.as_ref()?;
+        let (layout, text, pads) = self.layout.as_ref()?;
         if text.get(..d)? != self.display().get(..d)? {
             return None;
         }
         let at = if text.is_empty() {
             self.bounds?.origin
         } else {
-            layout.position_for_index(d)?
+            layout.position_for_index(pads.to_drawn(d))?
         };
         Some(point(at.x, at.y + layout.line_height() + px(4.)))
     }
@@ -646,14 +647,19 @@ impl RichTextState {
     // ---- layout ----
 
     fn layout(&self) -> Option<&TextLayout> {
+        self.laid_out().map(|(l, _)| l)
+    }
+
+    /// The last layout, if it's of the current text, and its pads.
+    fn laid_out(&self) -> Option<(&TextLayout, &Pads)> {
         self.layout
             .as_ref()
-            .filter(|(_, text)| *text == self.display() || self.display().is_empty())
-            .map(|(l, _)| l)
+            .filter(|(_, text, _)| *text == self.display() || self.display().is_empty())
+            .map(|(l, _, p)| (l, p))
     }
 
     pub(super) fn rows(&self) -> Vec<Row> {
-        let (Some(layout), Some(bounds)) = (self.layout(), self.bounds) else {
+        let (Some((layout, pads)), Some(bounds)) = (self.laid_out(), self.bounds) else {
             return vec![Row {
                 start: 0,
                 end: self.display().len(),
@@ -669,16 +675,16 @@ impl RichTextState {
             for b in line.wrap_boundaries() {
                 let ix = line.runs()[b.run_ix].glyphs[b.glyph_ix].index;
                 rows.push(Row {
-                    start: line_start + start,
-                    end: line_start + ix,
+                    start: pads.to_display(line_start + start),
+                    end: pads.to_display(line_start + ix),
                     top,
                 });
                 start = ix;
                 top += lh;
             }
             rows.push(Row {
-                start: line_start + start,
-                end: line_start + line.len(),
+                start: pads.to_display(line_start + start),
+                end: pads.to_display(line_start + line.len()),
                 top,
             });
             top += lh;
@@ -693,11 +699,11 @@ impl RichTextState {
     }
 
     pub(super) fn position_of(&self, d: usize) -> Option<Point<Pixels>> {
-        let layout = self.layout()?;
+        let (layout, pads) = self.laid_out()?;
         if self.display().is_empty() {
             return Some(self.bounds?.origin);
         }
-        layout.position_for_index(d.min(self.display().len()))
+        layout.position_for_index(pads.to_drawn(d.min(self.display().len())))
     }
 
     /// Window top and bottom of the caret's line in the last layout.
@@ -711,7 +717,7 @@ impl RichTextState {
     }
 
     pub(super) fn index_at(&self, position: Point<Pixels>) -> usize {
-        let Some(layout) = self.layout() else {
+        let Some((layout, pads)) = self.laid_out() else {
             return self.cursor();
         };
         if self.display().is_empty() {
@@ -720,7 +726,7 @@ impl RichTextState {
         let ix = match layout.index_for_position(position) {
             Ok(ix) | Err(ix) => ix,
         };
-        self.clamp(ix)
+        self.clamp(pads.to_display(ix))
     }
 
     fn vertical(&mut self, step: isize, extend: bool, cx: &mut Context<Self>) {

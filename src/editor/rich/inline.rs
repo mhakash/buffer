@@ -201,6 +201,89 @@ impl Inline {
     fn end(&self) -> usize {
         self.segs.last().map_or(0, |s| s.src + s.len)
     }
+
+    /// Inline code spans (display ranges), adjacent pieces (code with other marks) joined.
+    pub fn code_ranges(&self) -> Vec<Range<usize>> {
+        let mut out: Vec<Range<usize>> = Vec::new();
+        for (r, _) in self.styles.iter().filter(|(_, m)| m.code) {
+            match out.last_mut() {
+                Some(last) if last.end == r.start => last.end = r.end,
+                _ => out.push(r.clone()),
+            }
+        }
+        out
+    }
+}
+
+/// Drawn on each side of inline code so its background has room: GPUI text has no padding or
+/// letter spacing. Narrow no-break spaces, so a pad never wraps away from its code.
+pub const PAD: &str = "\u{202F}\u{202F}";
+pub const PAD_LEN: usize = PAD.len();
+
+/// Where pads go in the display text, mapping display offsets ⇄ drawn offsets (the laid-out
+/// text, pads included). Only drawing and hit-testing see drawn offsets.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pads {
+    /// Display offset of each pad, and whether it opens a code span.
+    at: Vec<(usize, bool)>,
+}
+
+impl Pads {
+    /// Pads around `code` (sorted, disjoint, non-empty ranges).
+    pub fn around(code: &[Range<usize>]) -> Self {
+        Self {
+            at: code
+                .iter()
+                .filter(|r| !r.is_empty())
+                .flat_map(|r| [(r.start, true), (r.end, false)])
+                .collect(),
+        }
+    }
+
+    /// `display` with the pads in.
+    pub fn draw(&self, display: &str) -> String {
+        let mut out = String::with_capacity(display.len() + self.at.len() * PAD_LEN);
+        let mut from = 0;
+        for &(p, _) in &self.at {
+            let p = p.min(display.len());
+            out.push_str(&display[from..p]);
+            out.push_str(PAD);
+            from = p;
+        }
+        out.push_str(&display[from..]);
+        out
+    }
+
+    /// Drawn offset of display offset `d`. At a code span's edges that's inside its pads, next
+    /// to the code.
+    pub fn to_drawn(&self, d: usize) -> usize {
+        let pads = self
+            .at
+            .iter()
+            .filter(|&&(p, open)| if open { p <= d } else { p < d })
+            .count();
+        d + pads * PAD_LEN
+    }
+
+    pub fn range(&self, r: &Range<usize>) -> Range<usize> {
+        self.to_drawn(r.start)..self.to_drawn(r.end)
+    }
+
+    /// Display offset of drawn offset `i`; inside a pad, the code's edge.
+    pub fn to_display(&self, i: usize) -> usize {
+        let mut shift = 0;
+        for &(p, _) in &self.at {
+            let drawn = p + shift;
+            if i <= drawn {
+                break;
+            }
+            if i < drawn + PAD_LEN {
+                return p;
+            }
+            shift += PAD_LEN;
+        }
+        i - shift
+    }
 }
 
 /// Finds matched marker pairs and backslash escapes (the `\` bytes to hide).
@@ -680,6 +763,29 @@ mod tests {
 
     fn shown(s: &str) -> String {
         Inline::parse(s).display
+    }
+
+    #[test]
+    fn pads_go_around_code_and_map_back() {
+        let inline = Inline::parse("set `ab` now");
+        assert_eq!(inline.display, "set ab now");
+        let code = inline.code_ranges();
+        assert_eq!(code, vec![4..6]);
+        let pads = Pads::around(&code);
+        let drawn = pads.draw(&inline.display);
+        let p = PAD_LEN;
+        assert_eq!(drawn, format!("set {PAD}ab{PAD} now"));
+        // The code's glyphs, without its pads.
+        assert_eq!(&drawn[pads.range(&code[0])], "ab");
+        assert_eq!(pads.to_drawn(3), 3);
+        assert_eq!(pads.to_drawn(7), 7 + 2 * p);
+        for d in 0..=inline.display.len() {
+            assert_eq!(pads.to_display(pads.to_drawn(d)), d);
+        }
+        // Inside a pad: the code's edge.
+        assert_eq!(pads.to_display(4 + PAD_LEN - 1), 4);
+        assert_eq!(pads.to_display(6 + p + 1), 6);
+        assert_eq!(Pads::default().draw("x"), "x");
     }
 
     #[test]
