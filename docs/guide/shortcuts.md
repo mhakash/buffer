@@ -12,7 +12,7 @@
 | ⌘-click a note in the sidebar | Open it in a new tab (also its **⋯** menu → **Open in new tab**) |
 | ⌘L | Copy a `buffer://` link to what the window shows ([Links](links.md)) |
 | ⌘P | Search notes and tasks ([Search](#search)); also **Search** at the top of the sidebar |
-| ⌘⌥P | Present the open note as slides ([Slides](slides.md#while-presenting) has the keys while presenting) |
+| ⌘⌥P | Present the open note as slides ([Slides](slides.md#while-presenting) has the keys while presenting: builds, overview, presenter view, laser, pen, …) |
 | ⌘\ | Hide/show the sidebar (also the button left of the title bar; drag its right edge to resize, width is remembered) |
 | ⌘⇧F | Start/pause focus timer |
 | Enter / Esc | Add or save / cancel edit |

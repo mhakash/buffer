@@ -1,78 +1,61 @@
-//! The presentation: a note's [`Deck`] full-screen over the whole window, one 16:9 slide at a
-//! time, scaled to the screen. Slides are laid out at 1280×720 points and scaled; a slide whose
-//! content is taller than the slide shrinks its text until it fits (`fits`, measured after
-//! layout). Keys arrive through `Workspace`, which routes every key here while presenting
-//! ([`Presenter::key`]); controls show on mouse movement and hide when it stops.
+//! The presenter: a [`Show`] over the whole main window. Alone on one screen it shows the slide
+//! full-screen; with an audience window (another display, or a window to share in a call) the
+//! main window becomes the speaker console: current and next slide, notes, clocks. Keys arrive
+//! through `Workspace`, which routes every key here while presenting ([`Presenter::key`]);
+//! controls show on mouse movement and hide when it stops.
 
 use std::{
-    collections::HashMap,
+    cell::Cell,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
+use chrono::Local;
 use gpui_kit::component::{Icon, Sizable, h_flex, tooltip::Tooltip, v_flex};
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle,
-    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, assets::IconName,
-    canvas, div, ease_out_quint, prelude::FluentBuilder, px, relative,
+    AnyElement, AnyWindowHandle, AppContext, Bounds, Context, Div, Entity, EventEmitter,
+    FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels,
+    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, assets::IconName, div,
+    prelude::FluentBuilder, px, relative, rgb, size,
 };
 
 use super::{
-    Deck, Transition, parse,
-    theme::{self, Colors, SlideTheme},
+    audience::Audience,
+    render::{self, Frame},
+    show::{Show, ShowEvent, key_name},
+    theme::{self, Colors},
 };
 use crate::{
     components::{fx, surface_markdown_view},
-    notes::{NoteId, NoteStore, split},
+    notes::{NoteId, NoteStore},
     prefs,
 };
 
-/// The slide's layout size; it is scaled to fit the screen.
-const W: f32 = 1280.;
-const H: f32 = 720.;
-/// Body text size and padding on a 1280×720 slide.
-const TEXT: f32 = 30.;
-const PAD_X: f32 = 88.;
-const PAD_Y: f32 = 60.;
-/// The smallest a slide's text shrinks to fit (share of [`TEXT`]).
-const MIN_FIT: f32 = 0.4;
 /// Controls hide this long after the pointer stops.
 const IDLE: Duration = Duration::from_millis(2200);
-/// How far a slide slides in from.
-const SLIDE: f32 = 56.;
+const BAR: f32 = 56.;
 
 pub enum PresentEvent {
     Close,
 }
 
 pub struct Presenter {
-    note: NoteId,
-    store: Entity<NoteStore>,
-    /// The note's text the deck was made from (reparsed when the note changes).
-    text: String,
-    deck: Deck,
-    index: usize,
-    /// The last step's direction (-1, 1) and a counter keying its animation.
-    dir: f32,
-    generation: u64,
-    /// A theme picked while presenting; else the note's own, else the Settings default.
-    chosen: Option<SlideTheme>,
-    overview: bool,
-    notes: bool,
-    black: bool,
-    picker: bool,
-    /// Text scale per slide, below 1 for slides too full to fit.
-    fits: HashMap<usize, f32>,
-    started: Instant,
+    show: Entity<Show>,
     controls: bool,
     over_controls: bool,
     last_move: Instant,
     hider: Option<Task<()>>,
-    clock: Option<Task<()>>,
+    picker: bool,
+    /// Speaker notes' text size in the console (`+`/`-`).
+    notes_size: f32,
+    /// Where the slide is drawn here (for the pointer and pen).
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The window went full-screen for this presentation: leave it on close.
     entered_fullscreen: bool,
+    audience: Option<AnyWindowHandle>,
     focus_handle: FocusHandle,
-    _store: Subscription,
+    _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<PresentEvent> for Presenter {}
@@ -85,176 +68,132 @@ impl Presenter {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let observe = cx.observe(&store, |this: &mut Self, _, cx| this.reload(cx));
-        let entered_fullscreen = !window.is_fullscreen();
-        if entered_fullscreen {
-            window.toggle_fullscreen();
-        }
+        let show = cx.new(|cx| Show::new(note, store, cx));
+        let subs = vec![
+            cx.observe(&show, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&show, window, |this, _, event, window, cx| match event {
+                ShowEvent::Close => this.close(window, cx),
+                ShowEvent::Fullscreen => this.toggle_fullscreen(window, cx),
+                ShowEvent::Audience => this.toggle_audience(window, cx),
+            }),
+            // Closing the presentation any way closes its audience window too.
+            cx.on_release(|this, cx| {
+                if let Some(handle) = this.audience.take() {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+            }),
+        ];
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let mut this = Self {
-            note,
-            store,
-            text: String::new(),
-            deck: Deck::default(),
-            index: 0,
-            dir: 1.,
-            generation: 0,
-            chosen: None,
-            overview: false,
-            notes: false,
-            black: false,
-            picker: false,
-            fits: HashMap::new(),
-            started: Instant::now(),
+            show,
             controls: false,
             over_controls: false,
             last_move: Instant::now(),
             hider: None,
-            clock: None,
-            entered_fullscreen,
+            picker: false,
+            notes_size: 22.,
+            bounds: Rc::new(Cell::new(Bounds::default())),
+            entered_fullscreen: false,
+            audience: None,
             focus_handle,
-            _store: observe,
+            _subs: subs,
         };
-        this.reload(cx);
+        // Two displays: slides on the other one, the console here. One: full screen here.
+        if cx.displays().len() > 1 {
+            this.toggle_audience(window, cx);
+        } else if !window.is_fullscreen() {
+            this.entered_fullscreen = true;
+            window.toggle_fullscreen();
+        }
         this
     }
 
-    /// Reparses the note when its text changed (edited elsewhere while presenting).
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        let store = self.store.read(cx);
-        let Some(text) = store.text(self.note) else {
-            return;
-        };
-        if text == self.text && !self.deck.slides.is_empty() {
-            return;
-        }
-        let props: Vec<(String, String)> = store
-            .note(self.note)
-            .map(|n| {
-                n.props
-                    .iter()
-                    .map(|p| (p.name.clone(), p.value.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let parts = split(text);
-        self.deck = parse(
-            &crate::notes::title_of(text),
-            parts.content,
-            props.iter().map(|(k, v)| (k.as_str(), v.as_str())),
-        );
-        self.text = text.to_string();
-        self.index = self.index.min(self.deck.slides.len() - 1);
-        self.fits.clear();
-        cx.notify();
-    }
-
-    fn theme(&self, cx: &App) -> SlideTheme {
-        self.chosen
-            .or_else(|| self.deck.theme.as_deref().and_then(SlideTheme::find))
-            .unwrap_or_else(|| SlideTheme::default(cx))
-    }
-
-    /// Picks `theme` for this presentation; a deck without its own theme also makes it the
-    /// default for every deck.
-    fn choose(&mut self, theme: SlideTheme, cx: &mut Context<Self>) {
-        self.chosen = Some(theme);
-        self.fits.clear();
-        if self.deck.theme.is_none() {
-            let id = (theme != theme::APP).then(|| theme.id.to_string());
-            prefs::update(cx, |p| p.slide_theme = id);
-        }
-        cx.notify();
-    }
-
-    fn go(&mut self, index: usize, cx: &mut Context<Self>) {
-        let index = index.min(self.deck.slides.len() - 1);
-        self.black = false;
-        if index != self.index {
-            self.dir = if index > self.index { 1. } else { -1. };
-            self.index = index;
-            self.generation += 1;
-        }
-        cx.notify();
-    }
-
-    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let index = self.index.saturating_add_signed(by);
-        self.go(index, cx);
-    }
-
-    fn toggle_notes(&mut self, cx: &mut Context<Self>) {
-        self.notes = !self.notes;
-        self.clock = self.notes.then(|| {
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        return;
-                    }
-                }
-            })
-        });
-        cx.notify();
-    }
-
-    fn toggle_fullscreen(&mut self, window: &mut Window) {
+    fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.toggle_fullscreen();
         // Going full-screen here (again) means leaving it on close; leaving it, staying out.
         self.entered_fullscreen = !self.entered_fullscreen;
+        cx.notify();
+    }
+
+    /// Opens the audience window — full screen on another display if there is one, else a
+    /// window to share in a call — or closes it.
+    fn toggle_audience(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.show.read(cx).audience;
+        if let Some(handle) = self.audience.take()
+            && open
+        {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            self.show.update(cx, |s, cx| {
+                s.audience = false;
+                cx.notify();
+            });
+            return;
+        }
+        let here = window.display(cx).map(|d| d.id());
+        let other = cx.displays().into_iter().find(|d| Some(d.id()) != here);
+        let bounds = match &other {
+            Some(display) => display.bounds(),
+            None => Bounds::centered(here, size(px(1280.), px(720.)), cx),
+        };
+        let fullscreen = other.is_some();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id: other.as_ref().map(|d| d.id()),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Presentation".into()),
+                ..Default::default()
+            }),
+            focus: false,
+            ..Default::default()
+        };
+        let show = self.show.clone();
+        match gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| Audience::new(show, fullscreen, window, cx))
+        }) {
+            Ok((handle, _)) => {
+                self.audience = Some(handle);
+                self.show.update(cx, |s, cx| {
+                    s.audience = true;
+                    s.console = true;
+                    cx.notify();
+                });
+            }
+            Err(err) => eprintln!("failed to open the audience window: {err:?}"),
+        }
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.entered_fullscreen && window.is_fullscreen() {
             window.toggle_fullscreen();
         }
+        if let Some(handle) = self.audience.take() {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
         cx.emit(PresentEvent::Close);
     }
 
     /// Every key while presenting comes here (`Workspace` captures them).
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let shift = event.keystroke.modifiers.shift;
-        let last = self.deck.slides.len() - 1;
-        let key = event.keystroke.key.as_str();
-        if self.overview {
-            let cols = self.overview_cols(window) as isize;
-            match key {
-                "escape" | "o" | "enter" => self.overview = false,
-                "left" | "h" => self.step(-1, cx),
-                "right" | "l" => self.step(1, cx),
-                "up" | "k" => self.step(-cols, cx),
-                "down" | "j" => self.step(cols, cx),
-                "home" => self.go(0, cx),
-                "end" => self.go(last, cx),
-                _ => return,
-            }
+        let k = &event.keystroke;
+        if k.modifiers.secondary(cx) || k.modifiers.control {
+            return;
+        }
+        let key = key_name(k);
+        if key == "escape" && self.picker {
+            self.picker = false;
             cx.notify();
             return;
         }
-        match key {
-            "right" | "down" | "pagedown" | "l" | "j" | "n" | "enter" => self.step(1, cx),
-            "space" if shift => self.step(-1, cx),
-            "space" => self.step(1, cx),
-            "left" | "up" | "pageup" | "h" | "k" | "p" | "backspace" => self.step(-1, cx),
-            "home" => self.go(0, cx),
-            "end" => self.go(last, cx),
-            "o" => {
-                self.overview = true;
-                self.picker = false;
-            }
-            "s" => self.toggle_notes(cx),
-            "t" => {
-                let next = self.theme(cx).next();
-                self.choose(next, cx);
-            }
-            "f" => self.toggle_fullscreen(window),
-            "b" | "." => self.black = !self.black,
-            "escape" if self.picker => self.picker = false,
-            "escape" => self.close(window, cx),
-            _ => return,
+        if self.show.read(cx).console && matches!(key.as_str(), "=" | "+" | "-") {
+            let by = if key == "-" { -2. } else { 2. };
+            self.notes_size = (self.notes_size + by).clamp(14., 48.);
+            cx.notify();
+            return;
         }
-        cx.notify();
+        let cols = overview_cols(f32::from(window.viewport_size().width));
+        self.show
+            .update(cx, |s, cx| s.key(&key, k.modifiers.shift, cols, cx));
     }
 
     /// The pointer moved: show the controls until it rests for [`IDLE`].
@@ -290,267 +229,304 @@ impl Presenter {
         }));
     }
 
-    fn overview_cols(&self, window: &Window) -> usize {
-        match f32::from(window.viewport_size().width) {
-            w if w > 1500. => 4,
-            w if w > 900. => 3,
-            _ => 2,
-        }
-    }
-
-    /// Slide `ix` drawn `width` wide. `id` keeps its Markdown state apart per place shown.
-    fn render_slide(
-        &self,
-        ix: usize,
-        width: f32,
-        id: &'static str,
-        radius: f32,
-        colors: &Colors,
-        cx: &Context<Self>,
-    ) -> Div {
-        let slide = &self.deck.slides[ix];
-        let s = width / W;
-        let height = H * s;
-        let fit = self.fits.get(&ix).copied().unwrap_or(1.);
-        let text = TEXT * s * fit;
-        let view = surface_markdown_view(
-            (id, ix as u64),
-            slide.body.clone(),
-            colors.text_style(text),
-            NoteStore::dir(),
-        );
-
-        // Too tall for the slide: shrink its text (once laid out) until it fits.
-        let available = height - 2. * PAD_Y * s;
-        let entity = cx.entity().downgrade();
-        let measure = canvas(
-            |bounds, _, _| f32::from(bounds.size.height),
-            move |_, content, _, cx| {
-                if content <= available + 1. || fit <= MIN_FIT + 0.001 {
-                    return;
-                }
-                let next = (fit * available / content * 0.97).max(MIN_FIT);
-                cx.defer(move |cx| {
-                    let _ = entity.update(cx, |this, cx| {
-                        if this.fits.get(&ix).copied().unwrap_or(1.) > next {
-                            this.fits.insert(ix, next);
-                            cx.notify();
-                        }
-                    });
-                });
-            },
-        )
-        .absolute()
-        .inset_0();
-
-        let content = div()
-            .relative()
-            .flex_none()
-            .w_full()
-            .text_size(px(text))
-            .line_height(relative(1.4))
-            .when(slide.centered, |c| c.text_center())
-            .child(view)
-            .child(measure);
-        div()
-            .flex_none()
-            .w(px(width))
-            .h(px(height))
-            .overflow_hidden()
-            .rounded(px(radius))
-            .bg(colors.bg)
-            .text_color(colors.fg)
-            .font_family(colors.font.clone())
-            .flex()
-            .flex_col()
-            .justify_center()
-            .px(px(PAD_X * s))
-            .py(px(PAD_Y * s))
-            .child(content)
-    }
-
-    fn render_stage(
-        &self,
-        width: f32,
-        height: f32,
-        transition: Transition,
-        colors: &Colors,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let slide_w = (width / W).min(height / H) * W;
-        let slide = self.render_slide(self.index, slide_w, "slide", 0., colors, cx);
-        let id = ("slide-in", self.generation);
-        let ease = || Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint());
-        let dir = self.dir;
-        let slide = match transition {
-            Transition::None => slide.into_any_element(),
-            Transition::Fade => slide
-                .with_animation(id, ease(), |el, t| el.opacity(t))
-                .into_any_element(),
-            Transition::Slide => slide
-                .with_animation(id, ease(), move |el, t| {
-                    el.opacity(t).relative().left(px((1. - t) * dir * SLIDE))
-                })
-                .into_any_element(),
-        };
-        div()
-            .w_full()
-            .h(px(height))
-            .flex()
-            .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .child(slide)
-            .into_any_element()
-    }
-
     fn render_overview(
         &self,
-        colors: &Colors,
-        window: &Window,
+        show: &Show,
+        chrome: &Colors,
+        vw: f32,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         const PAD: f32 = 56.;
         const GAP: f32 = 28.;
-        let cols = self.overview_cols(window);
-        let vw = f32::from(window.viewport_size().width);
+        let cols = overview_cols(vw);
         let thumb_w = (vw - 2. * PAD - (cols as f32 - 1.) * GAP) / cols as f32;
+        let weak = self.show.downgrade();
         div()
             .id("slides-overview")
             .size_full()
             .overflow_y_scroll()
             .p(px(PAD))
+            .bg(chrome.bg)
             .child(div().grid().grid_cols(cols as u16).gap(px(GAP)).children(
-                (0..self.deck.slides.len()).map(|ix| {
-                    let current = ix == self.index;
+                (0..show.count()).map(|ix| {
+                    let slide = &show.deck.slides[ix];
+                    let current = ix == show.index;
+                    let label = slide.heading().unwrap_or("").to_string();
                     v_flex()
                         .id(("slide-thumb-card", ix as u64))
                         .gap_2()
                         .cursor_pointer()
+                        .when(slide.hidden, |d| d.opacity(0.45))
                         .child(
                             div()
                                 .rounded(px(10.))
                                 .border_2()
                                 .border_color(if current {
-                                    colors.accent
+                                    chrome.accent
                                 } else {
-                                    colors.border
+                                    chrome.border
                                 })
                                 .p(px(3.))
-                                .child(self.render_slide(
+                                .child(render::slide(
+                                    show,
+                                    &weak,
                                     ix,
-                                    thumb_w - 10.,
-                                    "slide-thumb",
-                                    6.,
-                                    colors,
+                                    Frame::thumb(thumb_w - 10., "slide-thumb"),
                                     cx,
                                 )),
                         )
                         .child(
-                            div()
+                            h_flex()
+                                .gap_2()
                                 .text_sm()
-                                .font_features(fx::tabular())
-                                .text_color(if current { colors.fg } else { colors.muted })
-                                .child((ix + 1).to_string()),
+                                .text_color(if current { chrome.fg } else { chrome.muted })
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_features(fx::tabular())
+                                        .child((ix + 1).to_string()),
+                                )
+                                .child(div().min_w_0().truncate().child(label))
+                                .when(slide.hidden, |d| d.child(tag("Hidden", chrome))),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.go(ix, cx);
-                            this.overview = false;
+                            this.show.update(cx, |s, cx| {
+                                s.overview = false;
+                                s.go(ix, 0, cx);
+                            });
                         }))
                 }),
             ))
     }
 
-    fn render_notes(&self, height: f32, colors: &Colors, cx: &Context<Self>) -> Div {
-        let slide = &self.deck.slides[self.index];
-        let next = self
-            .deck
-            .slides
-            .get(self.index + 1)
-            .map(|s| s.heading().unwrap_or("Untitled slide").to_string());
-        let elapsed = self.started.elapsed().as_secs();
-        let label = |text: &'static str| {
-            div()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.muted)
-                .child(text)
+    /// The speaker console: clocks above; the current slide (live: pointer and pen reach the
+    /// audience) with the next one and the notes beside it.
+    fn render_console(
+        &self,
+        show: &Show,
+        chrome: &Colors,
+        vw: f32,
+        vh: f32,
+        cx: &Context<Self>,
+    ) -> Div {
+        const PAD: f32 = 24.;
+        let aspect = show.deck.settings.aspect;
+        let body_h = vh - BAR - PAD * 2.;
+        let left_w = ((vw - PAD * 3.) * 0.62).min(body_h * aspect);
+        let left_h = left_w / aspect;
+        let right_w = vw - PAD * 3. - left_w;
+        let next_w = right_w.min((body_h * 0.42) * aspect);
+        let slide = show.slide();
+
+        let elapsed = show.elapsed().as_secs();
+        let clock = |secs: u64| format!("{:02}:{:02}", secs / 60, secs % 60);
+        let remaining = show.deck.settings.duration.map(|minutes| {
+            let total = (minutes * 60.) as i64;
+            let left = total - elapsed as i64;
+            let text = if left >= 0 {
+                format!("{} left", clock(left as u64))
+            } else {
+                format!("{} over", clock((-left) as u64))
+            };
+            (text, left < 0, left >= 0 && left < 120)
+        });
+        let build =
+            (slide.steps > 0).then(|| format!("build {} of {}", show.step + 1, slide.steps + 1));
+        let next: AnyElement = match show.upcoming() {
+            Some((ix, step)) => v_flex()
+                .gap_2()
+                .child(label(
+                    if ix == show.index {
+                        "Next build"
+                    } else {
+                        "Next"
+                    },
+                    chrome,
+                ))
+                .child(
+                    div()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(chrome.border)
+                        .overflow_hidden()
+                        .child(render::slide(
+                            show,
+                            &self.show.downgrade(),
+                            ix,
+                            Frame {
+                                width: next_w - 2.,
+                                step,
+                                id: "slide-next",
+                                radius: 8.,
+                                animate: false,
+                                marks: false,
+                                bounds: None,
+                            },
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+            None => v_flex()
+                .gap_2()
+                .child(label("Next", chrome))
+                .child(
+                    div()
+                        .w(px(next_w))
+                        .h(px(next_w / aspect))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(chrome.border)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(chrome.muted)
+                        .child("End of presentation"),
+                )
+                .into_any_element(),
         };
         let notes: AnyElement = if slide.notes.is_empty() {
             div()
-                .text_color(colors.muted)
+                .text_color(chrome.muted)
                 .child("No notes for this slide")
                 .into_any_element()
         } else {
             surface_markdown_view(
-                ("slide-notes", self.index as u64),
+                ("slide-notes", show.index as u64),
                 slide.notes.clone(),
-                colors.text_style(18.),
+                chrome.text_style(self.notes_size),
                 NoteStore::dir(),
             )
             .into_any_element()
         };
-        h_flex()
-            .h(px(height))
-            .w_full()
+        let top = h_flex()
+            .h(px(BAR))
             .flex_none()
-            .items_start()
-            .gap_10()
-            .px_10()
-            .py_6()
-            .border_t_1()
-            .border_color(colors.border)
-            .bg(colors.surface)
-            .text_color(colors.fg)
+            .px(px(PAD))
+            .gap_6()
+            .border_b_1()
+            .border_color(chrome.border)
             .child(
                 v_flex()
-                    .flex_1()
                     .min_w_0()
-                    .h_full()
-                    .gap_2()
-                    .child(label("Speaker notes"))
+                    .flex_1()
                     .child(
                         div()
-                            .id("speaker-notes")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .text_size(px(18.))
-                            .child(notes),
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(show.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(chrome.muted)
+                            .font_features(fx::tabular())
+                            .child(format!(
+                                "Slide {} of {}{}",
+                                show.index + 1,
+                                show.count(),
+                                build.map(|b| format!(" · {b}")).unwrap_or_default()
+                            )),
                     ),
             )
             .child(
-                v_flex()
-                    .w(px(240.))
-                    .flex_none()
-                    .gap_4()
+                div()
+                    .id("slides-clock")
+                    .text_size(px(26.))
+                    .font_features(fx::tabular())
+                    .cursor_pointer()
+                    .child(clock(elapsed))
+                    .tooltip(|window, cx| {
+                        Tooltip::new("Elapsed · click to restart (R)").build(window, cx)
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show.update(cx, |s, cx| s.restart_clock(cx));
+                    })),
+            )
+            .when_some(remaining, |d, (text, over, close)| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .font_features(fx::tabular())
+                        .text_color(if over {
+                            rgb(0xe5484d).into()
+                        } else if close {
+                            rgb(0xf5a524).into()
+                        } else {
+                            chrome.muted
+                        })
+                        .child(text),
+                )
+            })
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(chrome.muted)
+                    .font_features(fx::tabular())
+                    .child(prefs::fmt_time(cx, Local::now())),
+            );
+        v_flex()
+            .size_full()
+            .bg(chrome.bg)
+            .text_color(chrome.fg)
+            .child(top)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .gap(px(PAD))
+                    .p(px(PAD))
                     .child(
-                        v_flex().gap_1().child(label("Elapsed")).child(
-                            div()
-                                .id("slides-clock")
-                                .text_size(px(30.))
-                                .font_features(fx::tabular())
-                                .cursor_pointer()
-                                .child(format!("{:02}:{:02}", elapsed / 60, elapsed % 60))
-                                .tooltip(|window, cx| Tooltip::new("Restart").build(window, cx))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.started = Instant::now();
-                                    cx.notify();
-                                })),
-                        ),
+                        v_flex()
+                            .flex_none()
+                            .gap_2()
+                            .child(label("Current", chrome))
+                            .child(
+                                div()
+                                    .w(px(left_w))
+                                    .h(px(left_h))
+                                    .rounded(px(8.))
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(chrome.border)
+                                    .child(render::stage(
+                                        show,
+                                        &self.show,
+                                        left_w,
+                                        left_h,
+                                        self.bounds.clone(),
+                                        cx,
+                                    )),
+                            ),
                     )
                     .child(
-                        v_flex().gap_1().child(label("Next")).child(
-                            div()
-                                .line_clamp(2)
-                                .child(next.unwrap_or_else(|| "End of the deck".into())),
-                        ),
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .gap_5()
+                            .child(next)
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .gap_2()
+                                    .child(label("Notes", chrome))
+                                    .child(
+                                        div()
+                                            .id("speaker-notes")
+                                            .flex_1()
+                                            .min_h_0()
+                                            .overflow_y_scroll()
+                                            .text_size(px(self.notes_size))
+                                            .child(notes),
+                                    ),
+                            ),
                     ),
             )
     }
 
-    fn render_controls(&self, bottom: f32, colors: &Colors, cx: &mut Context<Self>) -> Div {
-        let count = self.deck.slides.len();
+    fn render_controls(&self, show: &Show, chrome: &Colors, cx: &Context<Self>) -> Div {
         let button = |id: &'static str, icon: IconName, tip: &'static str, active: bool| {
             div()
                 .id(id)
@@ -560,21 +536,33 @@ impl Presenter {
                 .justify_center()
                 .rounded(px(8.))
                 .cursor_pointer()
-                .when(active, |d| d.bg(colors.surface))
-                .hover(|d| d.bg(colors.surface))
-                .child(Icon::new(icon).small().text_color(colors.fg))
+                .when(active, |d| d.bg(chrome.surface))
+                .hover(|d| d.bg(chrome.surface))
+                .child(Icon::new(icon).small().text_color(if active {
+                    chrome.accent
+                } else {
+                    chrome.fg
+                }))
                 .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
         };
-        let current = self.theme(cx);
+        let act = |f: fn(&mut Show, &mut Context<Show>)| {
+            cx.listener(move |this: &mut Self, _, _, cx| {
+                this.show.update(cx, |s, cx| {
+                    f(s, cx);
+                    cx.notify();
+                })
+            })
+        };
+        let current = show.deck_theme(cx);
         let picker = self.picker.then(|| {
             h_flex()
                 .id("slide-themes")
                 .gap_2()
                 .p_2()
                 .rounded(px(14.))
-                .bg(colors.bg)
+                .bg(chrome.bg)
                 .border_1()
-                .border_color(colors.border)
+                .border_color(chrome.border)
                 .children(theme::ALL.into_iter().map(|t| {
                     let selected = t == current;
                     v_flex()
@@ -584,9 +572,9 @@ impl Presenter {
                         .overflow_hidden()
                         .border_1()
                         .border_color(if selected {
-                            colors.accent
+                            chrome.accent
                         } else {
-                            colors.border
+                            chrome.border
                         })
                         .cursor_pointer()
                         .child(theme::preview(t, cx))
@@ -595,26 +583,31 @@ impl Presenter {
                                 .px_2()
                                 .py_1()
                                 .text_xs()
-                                .text_color(colors.fg)
+                                .text_color(chrome.fg)
                                 .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
                                 .truncate()
                                 .child(t.name),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| this.choose(t, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.show.update(cx, |s, cx| s.choose(t, cx));
+                        }))
                 }))
         });
+        let has_ink = show.ink.get(&show.index).is_some_and(|i| !i.is_empty());
+        let divider = || div().w(px(1.)).h(px(18.)).mx_1().bg(chrome.border);
         let bar = h_flex()
             .id("slide-controls")
             .gap_0p5()
             .p_1()
             .rounded(px(12.))
-            .bg(colors.bg)
+            .bg(chrome.bg)
+            .text_color(chrome.fg)
             .border_1()
-            .border_color(colors.border)
+            .border_color(chrome.border)
             .on_hover(cx.listener(|this, hovered: &bool, _, _| this.over_controls = *hovered))
             .child(
                 button("slide-prev", IconName::ChevronLeft, "Previous (←)", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
+                    .on_click(act(Show::prev)),
             )
             .child(
                 div()
@@ -623,35 +616,40 @@ impl Presenter {
                     .text_center()
                     .text_sm()
                     .font_features(fx::tabular())
-                    .text_color(colors.muted)
-                    .child(format!("{} / {count}", self.index + 1)),
+                    .text_color(chrome.muted)
+                    .child(format!("{} / {}", show.index + 1, show.count())),
             )
             .child(
                 button("slide-next", IconName::ChevronRight, "Next (→)", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
+                    .on_click(act(Show::next)),
             )
-            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(colors.border))
+            .child(divider())
             .child(
                 button(
                     "slide-overview",
                     IconName::LayoutGrid,
                     "Overview (O)",
-                    self.overview,
+                    show.overview,
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.overview = !this.overview;
-                    this.picker = false;
-                    cx.notify();
-                })),
+                .on_click(act(|s, _| s.overview = !s.overview)),
             )
             .child(
                 button(
-                    "slide-notes",
+                    "slide-console",
                     IconName::StickyNote,
-                    "Speaker notes (S)",
-                    self.notes,
+                    "Presenter view (S)",
+                    show.console,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_notes(cx))),
+                .on_click(act(|s, _| s.console = !s.console)),
+            )
+            .child(
+                button(
+                    "slide-audience",
+                    IconName::MonitorUp,
+                    "Audience window (A)",
+                    show.audience,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_audience(window, cx))),
             )
             .child(
                 button("slide-theme", IconName::Palette, "Theme (T)", self.picker).on_click(
@@ -660,6 +658,41 @@ impl Presenter {
                         cx.notify();
                     }),
                 ),
+            )
+            .child(divider())
+            .child(
+                button(
+                    "slide-laser",
+                    IconName::Crosshair,
+                    "Laser pointer (L)",
+                    show.laser,
+                )
+                .on_click(act(|s, _| {
+                    s.laser = !s.laser;
+                    s.pen = false;
+                })),
+            )
+            .child(
+                button("slide-pen", IconName::Pencil, "Draw (D)", show.pen).on_click(act(
+                    |s, _| {
+                        s.pen = !s.pen;
+                        s.laser = false;
+                    },
+                )),
+            )
+            .when(has_ink, |d| {
+                d.child(
+                    button("slide-erase", IconName::Eraser, "Clear drawing (C)", false).on_click(
+                        act(|s, _| {
+                            s.ink.remove(&s.index);
+                        }),
+                    ),
+                )
+            })
+            .child(divider())
+            .child(
+                button("slide-help", IconName::Keyboard, "Shortcuts (?)", show.help)
+                    .on_click(act(|s, _| s.help = !s.help)),
             )
             .child(
                 button(
@@ -672,10 +705,7 @@ impl Presenter {
                     "Full screen (F)",
                     false,
                 )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_fullscreen(window);
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx))),
             )
             .child(
                 button("slide-close", IconName::X, "End presentation (Esc)", false)
@@ -685,7 +715,7 @@ impl Presenter {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(px(bottom))
+            .bottom(px(24.))
             .items_center()
             .gap_2()
             .children(picker)
@@ -695,18 +725,47 @@ impl Presenter {
 
 impl Render for Presenter {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme(cx);
-        let colors = theme.colors(cx);
+        let show_entity = self.show.clone();
+        let show = show_entity.read(cx);
+        let chrome = theme::APP.colors(cx);
         let viewport = window.viewport_size();
         let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
-        let notes_h = if self.notes {
-            (vh * 0.3).clamp(170., 340.)
+        let colors = show.colors(show.index, cx);
+        let progress = (show.index + 1) as f32 / show.count() as f32;
+        let goto = (!show.goto.is_empty()).then(|| show.goto.clone());
+
+        let body: AnyElement = if show.overview {
+            self.render_overview(show, &chrome, vw, cx)
+                .into_any_element()
+        } else if show.console {
+            self.render_console(show, &chrome, vw, vh, cx)
+                .into_any_element()
         } else {
-            0.
+            div()
+                .relative()
+                .size_full()
+                .child(render::stage(
+                    show,
+                    &self.show,
+                    vw,
+                    vh,
+                    self.bounds.clone(),
+                    cx,
+                ))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .h(px(3.))
+                        .w(relative(progress))
+                        .bg(colors.accent),
+                )
+                .into_any_element()
         };
-        let stage_h = vh - notes_h;
-        let count = self.deck.slides.len();
-        let progress = (self.index + 1) as f32 / count as f32;
+        let help = show.help.then(|| help(&chrome));
+        let controls =
+            (self.controls || self.picker).then(|| self.render_controls(show, &chrome, cx));
 
         div()
             .id("presenter")
@@ -715,50 +774,115 @@ impl Render for Presenter {
             .inset_0()
             .occlude()
             .bg(colors.bg)
-            .text_color(colors.fg)
-            .font_family(colors.font.clone())
+            .text_color(chrome.fg)
+            .font_family(chrome.font.clone())
             .on_mouse_move(cx.listener(|this, _, _, cx| this.poke(cx)))
-            .child(
-                v_flex()
-                    .size_full()
-                    .child(
-                        div()
-                            .relative()
-                            .w_full()
-                            .h(px(stage_h))
-                            .flex_none()
-                            .map(|d| {
-                                if self.overview {
-                                    d.child(self.render_overview(&colors, window, cx))
-                                } else {
-                                    d.child(self.render_stage(
-                                        vw,
-                                        stage_h,
-                                        self.deck.transition,
-                                        &colors,
-                                        cx,
-                                    ))
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .left_0()
-                                            .bottom_0()
-                                            .h(px(3.))
-                                            .w(relative(progress))
-                                            .bg(colors.accent),
-                                    )
-                                }
-                            }),
-                    )
-                    .when(self.notes, |d| {
-                        d.child(self.render_notes(notes_h, &colors, cx))
-                    }),
-            )
-            .when(self.black, |d| {
-                d.child(div().absolute().inset_0().bg(gpui_kit::black()))
+            .child(body)
+            .children(help)
+            .when_some(goto, |d, goto| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(24.))
+                        .right(px(24.))
+                        .px_4()
+                        .py_2()
+                        .rounded(px(10.))
+                        .bg(chrome.bg)
+                        .border_1()
+                        .border_color(chrome.border)
+                        .text_size(px(22.))
+                        .font_features(fx::tabular())
+                        .child(format!("Go to {goto}")),
+                )
             })
-            .when(self.controls || self.picker, |d| {
-                d.child(self.render_controls(notes_h + 24., &colors, cx))
-            })
+            .children(controls)
     }
+}
+
+fn overview_cols(width: f32) -> usize {
+    match width {
+        w if w > 1500. => 4,
+        w if w > 900. => 3,
+        _ => 2,
+    }
+}
+
+fn label(text: &'static str, chrome: &Colors) -> Div {
+    div()
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(chrome.muted)
+        .child(text)
+}
+
+fn tag(text: &'static str, chrome: &Colors) -> Div {
+    div()
+        .flex_none()
+        .px_1p5()
+        .rounded(px(4.))
+        .text_xs()
+        .bg(chrome.surface)
+        .text_color(chrome.muted)
+        .child(text)
+}
+
+/// Every presentation key, over the slide.
+fn help(chrome: &Colors) -> Div {
+    const KEYS: &[(&str, &str)] = &[
+        ("→ Space N", "Next build or slide"),
+        ("← ⇧Space P", "Previous"),
+        ("⇧→ ⇧←", "Next / previous slide, skipping builds"),
+        ("Home End", "First / last slide"),
+        ("12 Enter", "Go to slide 12"),
+        ("O", "Overview"),
+        ("S", "Presenter view: notes, next slide, timer"),
+        ("A", "Audience window (other display or for sharing)"),
+        ("F", "Full screen"),
+        ("T", "Next theme"),
+        ("B W", "Black / white screen"),
+        ("L", "Laser pointer"),
+        ("D C", "Draw on the slide / clear it"),
+        ("R", "Restart the timer"),
+        ("+ −", "Notes text size (presenter view)"),
+        ("Esc", "End presentation"),
+    ];
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui_kit::black().opacity(0.45))
+        .child(
+            v_flex()
+                .w(px(520.))
+                .p_6()
+                .gap_1p5()
+                .rounded(px(14.))
+                .bg(chrome.bg)
+                .border_1()
+                .border_color(chrome.border)
+                .text_color(chrome.fg)
+                .child(
+                    div()
+                        .mb_2()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Presentation shortcuts"),
+                )
+                .children(KEYS.iter().map(|(keys, what)| {
+                    h_flex()
+                        .gap_4()
+                        .text_sm()
+                        .child(
+                            div()
+                                .w(px(140.))
+                                .flex_none()
+                                .text_color(chrome.muted)
+                                .font_family(chrome.mono.clone())
+                                .child(*keys),
+                        )
+                        .child(*what)
+                })),
+        )
 }

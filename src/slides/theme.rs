@@ -37,6 +37,7 @@ pub struct Colors {
     pub border: Hsla,
     pub dark: bool,
     pub font: SharedString,
+    pub mono: SharedString,
 }
 
 const fn fixed(
@@ -142,6 +143,7 @@ impl SlideTheme {
                 border: theme.border,
                 dark: theme.is_dark(),
                 font,
+                mono: theme.mono_font_family.clone(),
             };
         };
         let fg: Hsla = rgb(p.fg).into();
@@ -159,11 +161,34 @@ impl SlideTheme {
             border: fg.opacity(0.14),
             dark: p.dark,
             font,
+            mono: theme.mono_font_family.clone(),
         }
     }
 }
 
 impl Colors {
+    /// These colors on background `bg`: text turns light or dark when the theme's would not read.
+    pub fn on(mut self, bg: Hsla) -> Self {
+        let dark_bg = bg.l < 0.5;
+        if dark_bg != self.dark {
+            let fg: Hsla = if dark_bg {
+                gpui_kit::white()
+            } else {
+                rgb(0x1f1f1f).into()
+            };
+            self.fg = fg;
+            self.muted = fg.opacity(0.68);
+            self.border = fg.opacity(0.16);
+            self.surface = fg.opacity(if dark_bg { 0.1 } else { 0.06 });
+            self.dark = dark_bg;
+            if (self.accent.l < 0.5) == dark_bg {
+                self.accent = fg;
+            }
+        }
+        self.bg = bg;
+        self
+    }
+
     /// Markdown on a slide whose body text is `size` points.
     pub fn text_style(&self, size: f32) -> TextViewStyle {
         let radius = px(size * 0.3);
@@ -203,6 +228,37 @@ impl Colors {
             )
             .with_dark(self.dark)
     }
+}
+
+/// `#rgb`, `#rrggbb`, `rgb(r, g, b)` or a common color name.
+pub fn parse_color(value: &str) -> Option<Hsla> {
+    let v = value.trim().to_ascii_lowercase();
+    if let Some(hex) = v.strip_prefix('#') {
+        let hex: String = match hex.len() {
+            3 => hex.chars().flat_map(|c| [c, c]).collect(),
+            6 => hex.to_string(),
+            8 => hex[..6].to_string(),
+            _ => return None,
+        };
+        return u32::from_str_radix(&hex, 16).ok().map(|n| rgb(n).into());
+    }
+    if let Some(args) = v
+        .strip_prefix("rgba(")
+        .or_else(|| v.strip_prefix("rgb("))
+        .and_then(|r| r.strip_suffix(')'))
+    {
+        let parts: Vec<u32> = args
+            .split(',')
+            .take(3)
+            .filter_map(|p| p.trim().parse::<f32>().ok())
+            .map(|n| n.clamp(0., 255.) as u32)
+            .collect();
+        if let [r, g, b] = parts[..] {
+            return Some(rgb((r << 16) | (g << 8) | b).into());
+        }
+        return None;
+    }
+    super::named_color(&v).map(|n| rgb(n).into())
 }
 
 /// A small picture of a theme: its background, a heading in its font and an accent line.
@@ -246,5 +302,10 @@ mod tests {
         assert!(SlideTheme::find("nope").is_none());
         assert_eq!(APP.next().id, "white");
         assert_eq!(ALL[ALL.len() - 1].next(), APP);
+        let white: Hsla = rgb(0xffffff).into();
+        assert_eq!(parse_color("#fff"), Some(white));
+        assert_eq!(parse_color("rgb(255, 255, 255)"), Some(white));
+        assert_eq!(parse_color("White"), Some(white));
+        assert!(parse_color("img.png").is_none());
     }
 }
