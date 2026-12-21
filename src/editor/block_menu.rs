@@ -191,6 +191,7 @@ impl BlockEditor {
             _dismiss: dismiss,
         });
         menu.focus_handle(cx).focus(window, cx);
+        nudge(menu.downgrade(), 4, window);
         cx.notify();
     }
 
@@ -207,6 +208,21 @@ impl BlockEditor {
             .into_any_element(),
         )
     }
+}
+
+/// Re-render a just-opened menu for the next `frames` frames. A scrollable menu scrolls to
+/// its checked item once its items are measured, and asks for another frame from inside its
+/// render; GPUI drops that notify, so without this the scroll waited for the first hover and
+/// jumped the list under the pointer.
+fn nudge(menu: WeakEntity<PopupMenu>, frames: u8, window: &mut Window) {
+    if frames == 0 {
+        return;
+    }
+    window.on_next_frame(move |window, cx| {
+        if menu.update(cx, |_, cx| cx.notify()).is_ok() {
+            nudge(menu, frames - 1, window);
+        }
+    });
 }
 
 fn build(
