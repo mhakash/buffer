@@ -473,6 +473,13 @@ impl NoteTree {
                                             }),
                                     )
                                     .item(
+                                        PopupMenuItem::new("Copy slides prompt for AI")
+                                            .icon(IconName::Copy)
+                                            .on_click(|_, window, cx| {
+                                                crate::slides::copy_prompt(window, cx)
+                                            }),
+                                    )
+                                    .item(
                                         PopupMenuItem::new("Export as PDF")
                                             .icon(IconName::Download)
                                             .on_click(move |_, window, cx| {

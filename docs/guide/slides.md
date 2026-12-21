@@ -10,6 +10,12 @@ written for those mostly work.
 
 ## Writing slides
 
+**Let an AI write it**: **Copy slides prompt for AI** (the **⋯** menu at the top of a note, a
+note's **⋯** menu in the sidebar, or **File**) copies instructions covering everything below.
+Paste them into Claude, ChatGPT, Cursor or any LLM with what the talk is about (or your notes),
+then paste the Markdown it returns into a note's **Markdown** mode. An agent with Buffer's
+[MCP tools](agents.md) can create the note itself.
+
 | In the note | On the slides |
 |---|---|
 | A `---` line | Starts the next slide (not inside a code fence) |
@@ -131,8 +137,8 @@ presenter view. Keys typed in it drive the show too; F there makes it full scree
 
 ## Export
 
-**File → Export Slides as PDF…** / **as PowerPoint…**, the export button (download icon) in an open
-note's header, or the same items in a note's **⋯** menu in the sidebar (the note needn't be
+**File → Export Slides as PDF…** / **as PowerPoint…**, the **⋯** menu at the top of an open
+note, or the same items in a note's **⋯** menu in the sidebar (the note needn't be
 open). Each slide is exported fully built, in its own theme; hidden slides are left out. (The
 same menus' **Export as PDF** prints the note as a document instead:
 [Notes → Export as PDF](notes.md#export-as-pdf).)

@@ -29,6 +29,7 @@ actions!(
         NextTab,
         PreviousTab,
         CopyLink,
+        CopySlidesPrompt,
     ]
 );
 
@@ -171,6 +172,7 @@ pub fn init(cx: &mut App) {
                     ..ExportSlides::default()
                 },
             ),
+            MenuItem::action("Copy Slides Prompt for AI", CopySlidesPrompt),
             MenuItem::separator(),
             MenuItem::action("Close Tab", CloseTab),
             MenuItem::action("Close Window", CloseWindow),

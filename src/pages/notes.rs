@@ -665,10 +665,10 @@ impl NotesPage {
                 )
                 .child(
                     icon_button(
-                        "note-export",
-                        IconName::Download,
+                        "note-more",
+                        IconName::Ellipsis,
                         theme.muted_foreground,
-                        "Export",
+                        "Export and more",
                     )
                     .dropdown_menu(move |menu, _, _| {
                         let export = |label: &'static str, pptx: bool, document: bool| {
@@ -683,10 +683,15 @@ impl NotesPage {
                                 },
                             )
                         };
+                        let prompt = PopupMenuItem::new("Copy slides prompt for AI")
+                            .icon(IconName::Copy)
+                            .on_click(|_, window, cx| crate::slides::copy_prompt(window, cx));
                         menu.item(export("Export as PDF", false, true))
                             .separator()
                             .item(export("Export slides as PDF", false, false))
                             .item(export("Export slides as PowerPoint", true, false))
+                            .separator()
+                            .item(prompt)
                     }),
                 )
                 .child(

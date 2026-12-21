@@ -1306,6 +1306,9 @@ impl Render for Workspace {
                     this.present(action.id, window, cx)
                 }),
             )
+            .on_action(|_: &crate::actions::CopySlidesPrompt, window, cx| {
+                crate::slides::copy_prompt(window, cx)
+            })
             .on_action(cx.listener(|this, action: &ExportSlides, window, cx| {
                 this.export_slides(action, window, cx)
             }))

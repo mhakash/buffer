@@ -16,6 +16,7 @@
 |---|---|
 | A new feature or a big change to one | One bullet in README **Features** (under its area) + details in the matching `guide/` page |
 | Behaviour, a menu, a setting, a slash command | The matching `guide/` page only |
+| Slide syntax (anything `slides::parse` reads) | `guide/slides.md` + the AI prompt `src/slides/prompt.md` (its example deck is checked by `prompt_example_parses`) |
 | A keyboard shortcut | `guide/shortcuts.md` (app-wide) or the page's own key table (editor keys → `guide/notes.md`) |
 | A data file or its format | `guide/data.md` (what it holds) + `ARCHITECTURE.md` → Persistence (rules for code) |
 | A build/install step or a `make` target | `development.md`; README **Install** / **Development** only if the everyday commands change |

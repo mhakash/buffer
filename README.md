@@ -66,6 +66,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Export a note as a PDF document: A4 pages, selectable text, clickable links, a bookmark per heading
 - One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks
 - Present any note as slides (⌘⌥P): `---` or headings split slides; builds, columns, code walkthroughs, layouts and background images; presenter view with notes, next slide and timer; audience window for a second display or a call; laser and pen; 9 themes; export to PDF or PowerPoint
+- Copy a ready-made prompt that teaches any AI (Claude, ChatGPT, Cursor…) to write decks in this slide syntax
 
 **Custom blocks**
 - A ```` ```block name ```` fence runs your script (any language) and renders the Markdown it prints or returns

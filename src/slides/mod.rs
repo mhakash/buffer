@@ -16,6 +16,21 @@
 //! | ```` ```lang {1|3-4} ```` | code with line highlights stepping through |
 //! | `![bg](img)`, `![bg left 40%](img)` | background / side image; `![w:400](img)` a sized image |
 
+/// Instructions for an LLM writing a deck in this syntax (**Copy slides prompt for AI**). Keep it
+/// in step with [`parse`] and docs/guide/slides.md; the `prompt_example_parses` test checks its
+/// example deck.
+pub const PROMPT: &str = include_str!("prompt.md");
+
+/// Puts [`PROMPT`] on the clipboard and says so.
+pub fn copy_prompt(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    use gpui_kit::component::WindowExt;
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(PROMPT.to_string()));
+    window.push_notification(
+        "Slides prompt copied: paste it into your AI tool with what the deck is about",
+        cx,
+    );
+}
+
 pub mod audience;
 pub mod export;
 pub mod render;
@@ -1159,6 +1174,44 @@ pub fn named_color(name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The prompt's example deck uses the features it teaches, and they parse as described.
+    #[test]
+    fn prompt_example_parses() {
+        let example = PROMPT
+            .split_once("## Example\n\n````markdown\n")
+            .and_then(|(_, rest)| rest.rsplit_once("\n````"))
+            .map(|(deck, _)| deck)
+            .expect("an example deck at the end of the prompt");
+        let deck = parse("Search revamp", example, []);
+        let s = &deck.settings;
+        assert_eq!(s.footer.as_deref(), Some("Search revamp · Q3"));
+        assert_eq!(s.duration, Some(15.));
+        let layouts: Vec<Layout> = deck.slides.iter().map(|s| s.layout).collect();
+        use Layout::*;
+        // The cover is the deck's own `#` slide: no generated title slide.
+        assert_eq!(
+            layouts,
+            [
+                Cover, Section, Default, Statement, Default, Default, Default, Default, Cover
+            ]
+        );
+        let headings: Vec<&str> = deck.slides.iter().filter_map(Slide::heading).collect();
+        assert_eq!(headings[0], "Search revamp");
+        assert_eq!(headings[2], "Search is too slow");
+        assert_eq!(deck.slides[2].steps, 3);
+        assert!(deck.slides[2].notes.starts_with("Lead with"));
+        assert_eq!(deck.slides[4].columns.len(), 2);
+        assert!(deck.slides[5].blocks().any(|b| matches!(&b.kind,
+            BlockKind::Markdown { text, .. } if text.starts_with("```mermaid"))));
+        let code = deck.slides[6].blocks().find_map(|b| match &b.kind {
+            BlockKind::Code(c) => Some(c),
+            _ => None,
+        });
+        assert_eq!(code.map(|c| c.highlights.len()), Some(2));
+        assert!(!deck.slides[6].notes.is_empty());
+        assert_eq!(deck.slides[7].steps, 1);
+    }
 
     fn texts(blocks: &[Block]) -> Vec<String> {
         blocks
