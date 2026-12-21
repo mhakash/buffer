@@ -549,6 +549,9 @@ impl Workspace {
             return;
         };
         self.search_open = false;
+        // Off the search field, which is no longer drawn: opening a task on a page that shows
+        // it moves focus nowhere, and with it focused nothing dispatches (⌘P included).
+        self.focus_page(window, cx);
         let place = match *source {
             crate::search::Source::Note(id) => Place {
                 note: Some(id),
