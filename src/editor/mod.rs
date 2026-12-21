@@ -146,6 +146,9 @@ pub struct BlockEditor {
     scroll: Option<ScrollHandle>,
     /// A key was pressed: scroll the caret (or selected block) into view once laid out.
     reveal: std::cell::Cell<bool>,
+    /// The block last edited and the caret in it (source offset), for `source_offset` after
+    /// editing ended (a click on the page's Markdown button ends it first).
+    last_place: Option<(u64, usize)>,
     /// The code block whose Copy just copied (shows "Copied" for a moment).
     copied: Option<u64>,
     _copied: Option<gpui_kit::Task<()>>,
@@ -236,6 +239,7 @@ impl BlockEditor {
             compact: false,
             scroll: None,
             reveal: std::cell::Cell::new(false),
+            last_place: None,
             copied: None,
             _copied: None,
             files: None,
@@ -259,8 +263,58 @@ impl BlockEditor {
         self.mention = None;
         self.selection = None;
         self.block_menu = None;
+        self.last_place = None;
         self.history.clear();
         cx.notify();
+    }
+
+    /// Where the user is, as a byte offset into the Markdown this editor writes: the caret in
+    /// the block being edited (or the one last edited), else the start of the first selected
+    /// block. For switching to the Markdown source at the same place.
+    pub fn source_offset(&self, cx: &App) -> Option<usize> {
+        let (ix, caret) = if let Some(ix) = self.active {
+            (ix, self.caret_in(ix, cx))
+        } else if let Some(sel) = self.selection {
+            (sel.range().start, 0)
+        } else {
+            let (id, caret) = self.last_place?;
+            (self.index_of(id)?, caret)
+        };
+        self.doc.source_offset(ix, caret)
+    }
+
+    /// Edit the block at byte `offset` of the Markdown with the caret there (or select it,
+    /// for blocks that don't edit in place), scrolled into view. For switching back from the
+    /// Markdown source. Call once the editor has been laid out with this document.
+    pub fn focus_source_offset(
+        &mut self,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((ix, caret)) = self.doc.block_at(offset) else {
+            return;
+        };
+        let kind = &self.doc.blocks[ix].kind;
+        if *kind == Kind::Table {
+            self.cell = (0, 0);
+            self.activate(ix, Caret::Start, window, cx);
+        } else if kind.is_text() && !matches!(kind, Kind::Page(_))
+            || code::is_code(kind) && !kind.is_diagram()
+        {
+            self.activate(ix, Caret::At(caret), window, cx);
+        } else {
+            self.select(Selection::one(ix), window, cx);
+        }
+    }
+
+    /// The caret's source offset in active block `ix` (a table's cell isn't its text: start).
+    fn caret_in(&self, ix: usize, cx: &App) -> usize {
+        if self.doc.blocks[ix].kind == Kind::Table {
+            0
+        } else {
+            self.input.read(cx).selected_range().start
+        }
     }
 
     /// The scroll area the editor grows inside; keyboard moves keep the caret visible in it.
@@ -527,6 +581,7 @@ impl BlockEditor {
     fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.link_edit = None;
         if let Some(ix) = self.active {
+            self.last_place = Some((self.doc.blocks[ix].id, self.caret_in(ix, cx)));
             self.label_bare_link(ix, cx);
         }
         if self.active.take().is_some() {

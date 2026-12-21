@@ -472,12 +472,21 @@ impl NotesPage {
         let Some(content) = self.open_content(cx) else {
             return;
         };
+        // Where the user was in the block editor, in the source.
+        let at = self
+            .blocks
+            .read(cx)
+            .source_offset(cx)
+            .filter(|at| content.is_char_boundary(*at));
         // The store is the source of truth while the block editor shows.
         self.source = true;
         self.editor.update(cx, |e, cx| {
             e.set_value(content, window, cx);
             e.focus(window, cx);
         });
+        if let Some(at) = at {
+            markdown_source::place_caret(&self.editor, at, self.drag_scroll.handle(), window, cx);
+        }
         self.source_colors = Some(markdown_source::highlight(&self.editor, cx));
         cx.notify();
     }
@@ -485,10 +494,18 @@ impl NotesPage {
     /// Back from the source to the block editor.
     fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.source = false;
+        let at = self.editor.read(cx).selected_range().start;
         let content = self.open_content(cx).unwrap_or_default();
         self.blocks
             .update(cx, |b, cx| b.load(&content, NoteStore::dir(), cx));
         self.focus_handle.focus(window, cx);
+        // Open the block the source caret was in, once the blocks are laid out.
+        cx.on_next_frame(window, move |this, window, cx| {
+            if !this.source {
+                this.blocks
+                    .update(cx, |b, cx| b.focus_source_offset(at, window, cx));
+            }
+        });
         cx.notify();
     }
 

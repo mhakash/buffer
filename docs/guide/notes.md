@@ -105,6 +105,11 @@ headings, bold and italic, inline code, links and fenced code in its own languag
 with markers (`#`, `**`, `-`, ```` ``` ````) and comments muted. It sits in a card like a code block; its
 copy button (top right, on hover) copies the whole source.
 
+Switching keeps your place: **Markdown** puts the caret where it was in the block you're editing
+(or last edited, or the first selected block) and scrolls there; **Rich text** (or Esc) opens the
+block the caret is in, at the same spot (blocks that don't edit in place, like diagrams and
+images, are selected).
+
 | Input | Effect |
 |---|---|
 | Enter in a list item, to-do or quote | Next line starts with the same marker (numbers count up, to-dos unchecked); Enter on an empty item ends the list. Not inside code fences |

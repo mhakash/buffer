@@ -16,7 +16,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, Div, Entity, InteractiveElement, IntoElement, Task, Window, div, prelude::*, px,
+    App, Div, Entity, InteractiveElement, IntoElement, Pixels, ScrollHandle, Task, WeakEntity,
+    Window, div, point, prelude::*, px,
 };
 
 use super::syntax;
@@ -97,6 +98,56 @@ pub fn card(state: &Entity<TextareaState>, theme: &Theme, editor: impl IntoEleme
                 .font_family(theme.mono_font_family.clone())
                 .child(editor),
         )
+}
+
+/// Puts `state`'s caret at byte `offset` and, once the text is laid out, scrolls `scroll` (the
+/// page around the growing textarea) so the caret's line sits a third of the way down, unless
+/// it's well in view already. For switching from the block editor at the same place.
+pub fn place_caret(
+    state: &Entity<TextareaState>,
+    offset: usize,
+    scroll: ScrollHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    state.update(cx, |s, cx| s.set_selected_range(offset..offset, cx));
+    reveal_when_grown(state.downgrade(), offset, scroll, None, 0, window);
+}
+
+/// The textarea grows to its text over a few frames: wait until its height holds for a frame
+/// (at most `MAX_FRAMES`), then scroll to the caret.
+fn reveal_when_grown(
+    state: WeakEntity<TextareaState>,
+    offset: usize,
+    scroll: ScrollHandle,
+    last_height: Option<Pixels>,
+    frame: usize,
+    window: &mut Window,
+) {
+    const MAX_FRAMES: usize = 30;
+    window.on_next_frame(move |window, cx| {
+        let Some(entity) = state.upgrade() else {
+            return;
+        };
+        let height = entity.read(cx).text_bounds().map(|b| b.size.height);
+        if frame < MAX_FRAMES && (height.is_none() || height != last_height) {
+            reveal_when_grown(state, offset, scroll, height, frame + 1, window);
+            return;
+        }
+        let Some(caret) = entity.read(cx).range_to_bounds(&(offset..offset)) else {
+            return;
+        };
+        let view = scroll.bounds();
+        let margin = view.size.height / 4.;
+        if caret.top() >= view.top() + margin && caret.bottom() <= view.bottom() - margin {
+            return;
+        }
+        let delta = caret.top() - (view.top() + view.size.height / 3.);
+        let current = scroll.offset();
+        let y = (current.y - delta).max(-scroll.max_offset().y).min(px(0.));
+        scroll.set_offset(point(current.x, y));
+        window.refresh();
+    });
 }
 
 /// `el` (holding the textarea for `state`) with the Markdown keys.

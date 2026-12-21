@@ -207,11 +207,50 @@ impl Doc {
     /// Markdown needs between blocks into empty paragraphs, so deliberate spacing is kept (and
     /// shown) by the rich editor, and written back the same way.
     pub fn to_markdown(&self) -> String {
+        self.write(None)
+    }
+
+    /// The Markdown and where each written block sits in it: (block index, byte range).
+    pub fn to_markdown_spans(&self) -> (String, Vec<(usize, Range<usize>)>) {
+        let mut spans = Vec::new();
+        let out = self.write(Some(&mut spans));
+        (out, spans)
+    }
+
+    /// Byte offset in `to_markdown()` of source offset `caret` in block `ix`'s text.
+    pub fn source_offset(&self, ix: usize, caret: usize) -> Option<usize> {
+        let (_, spans) = self.to_markdown_spans();
+        let (_, span) = spans.iter().find(|(i, _)| *i == ix)?;
+        let number = self.numbers()[ix];
+        Some(span.start + caret_in_markdown(&self.blocks[ix], number, caret))
+    }
+
+    /// The block holding byte `offset` of `to_markdown()` (the next one when it falls between
+    /// blocks) and the source offset in its text that lands there.
+    pub fn block_at(&self, offset: usize) -> Option<(usize, usize)> {
+        let (_, spans) = self.to_markdown_spans();
+        let (ix, span) = spans
+            .iter()
+            .find(|(_, span)| offset <= span.end)
+            .or(spans.last())?;
+        let block = &self.blocks[*ix];
+        let number = self.numbers()[*ix];
+        let within = offset.saturating_sub(span.start);
+        // The last caret whose Markdown position isn't past the offset (blocks are short).
+        let caret = (0..=block.text.len())
+            .filter(|c| block.text.is_char_boundary(*c))
+            .take_while(|c| caret_in_markdown(block, number, *c) <= within)
+            .last()
+            .unwrap_or(0);
+        Some((*ix, caret))
+    }
+
+    fn write(&self, mut spans: Option<&mut Vec<(usize, Range<usize>)>>) -> String {
         let numbers = self.numbers();
         let mut out = String::new();
         let mut prev: Option<&Block> = None;
         let mut extra = 0;
-        for (block, number) in self.blocks.iter().zip(numbers) {
+        for (ix, (block, number)) in self.blocks.iter().zip(numbers).enumerate() {
             if block.is_spacer() {
                 extra += 1;
                 continue;
@@ -229,7 +268,11 @@ impl Doc {
                 out.push_str(&"\n".repeat(extra));
             }
             extra = 0;
+            let start = out.len();
             out.push_str(&block.markdown(number));
+            if let Some(spans) = spans.as_deref_mut() {
+                spans.push((ix, start..out.len()));
+            }
             prev = Some(block);
         }
         if !self.blocks.is_empty() {
@@ -735,6 +778,53 @@ impl Table {
     }
 }
 
+/// Where source offset `caret` in `block`'s text lands in the block's Markdown.
+pub fn caret_in_markdown(block: &Block, number: usize, caret: usize) -> usize {
+    let text = &block.text;
+    let mut caret = caret.min(text.len());
+    while !text.is_char_boundary(caret) {
+        caret -= 1;
+    }
+    let md = block.markdown(number);
+    let generated = Block {
+        src: None,
+        ..block.clone()
+    }
+    .markdown(number);
+    if md != generated {
+        // Kept as written, which may differ (`*` bullets, `Title\n===`): find the caret's line.
+        let before = &text[..caret];
+        let line = before.rsplit('\n').next().unwrap_or("");
+        return md.find(line).map_or(0, |at| at + line.len()).min(md.len());
+    }
+    let before = &text[..caret];
+    let row = before.matches('\n').count();
+    let col = caret - before.rfind('\n').map_or(0, |i| i + 1);
+    match &block.kind {
+        Kind::Heading(level) => *level as usize + 1 + caret,
+        Kind::Bullet | Kind::Numbered | Kind::Todo(_) => {
+            // Every line of an item is indented by its marker's width (`  - `, `10. `).
+            let first_len = |t: &str| t.split('\n').next().unwrap_or("").len();
+            let prefix = first_len(&md) - first_len(text);
+            caret + (row + 1) * prefix
+        }
+        Kind::Quote => {
+            // `> ` before each line, `>` alone on an empty one.
+            let lines: Vec<&str> = text.split('\n').collect();
+            let above: usize = lines[..row]
+                .iter()
+                .map(|l| l.len() + if l.is_empty() { 1 } else { 2 } + 1)
+                .sum();
+            above + if lines[row].is_empty() { 1 } else { 2 + col }
+        }
+        Kind::Code(lang) => 3 + lang.len() + 1 + caret,
+        Kind::Page(_) => 1 + caret,
+        Kind::Divider => 0,
+        Kind::Paragraph | Kind::Table | Kind::Raw => caret,
+    }
+    .min(md.len())
+}
+
 /// Markdown typed at the start of a paragraph (Notion shortcuts): the kind it turns into and
 /// how many bytes of marker to drop. List items only convert to to-dos (`[] `).
 pub fn shortcut(kind: &Kind, text: &str) -> Option<(Kind, usize)> {
@@ -1067,5 +1157,48 @@ mod tests {
         let mut doc = parse("text");
         doc.blocks[0].set_kind(Kind::Table);
         assert_eq!(doc.to_markdown(), "| text |\n| ---- |");
+    }
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::*;
+
+    const MD: &str = "# Title\n\nSome text\nmore\n\n  - nested **b**\n- [ ] todo\n2. two\n\n> q1\n>\n> q3\n\n```rust\nfn a() {}\n```";
+
+    /// Each block's text at `caret` is what the Markdown has at the mapped offset.
+    fn round_trip(doc: &Doc, ix: usize, caret: usize, expect: &str) {
+        let md = doc.to_markdown();
+        let at = doc.source_offset(ix, caret).unwrap();
+        assert!(md[at..].starts_with(expect), "block {ix}: {:?}", &md[at..]);
+        assert_eq!(doc.block_at(at), Some((ix, caret)), "back from {at}");
+    }
+
+    #[test]
+    fn carets_map_both_ways() {
+        let doc = parse(MD);
+        assert_eq!(doc.to_markdown(), MD);
+        let find = |k: fn(&Kind) -> bool| doc.blocks.iter().position(|b| k(&b.kind)).unwrap();
+        round_trip(&doc, find(|k| *k == Kind::Heading(1)), 2, "tle");
+        round_trip(&doc, find(|k| *k == Kind::Paragraph), 10, "more");
+        round_trip(&doc, find(|k| *k == Kind::Bullet), 7, "**b**");
+        round_trip(&doc, find(|k| matches!(k, Kind::Todo(_))), 0, "todo");
+        round_trip(&doc, find(|k| *k == Kind::Numbered), 1, "wo");
+        let quote = find(|k| *k == Kind::Quote);
+        round_trip(&doc, quote, 3, "\n> q3");
+        round_trip(&doc, quote, 4, "q3");
+        round_trip(&doc, find(|k| matches!(k, Kind::Code(_))), 3, "a() {}");
+    }
+
+    #[test]
+    fn edited_blocks_map_too() {
+        let mut doc = parse("* star\n\nx");
+        // Untouched: kept as `* star`; found by its text.
+        assert_eq!(doc.source_offset(0, 2), Some(4));
+        doc.blocks[0].set_text("stars");
+        assert_eq!(doc.to_markdown(), "- stars\n\nx");
+        assert_eq!(doc.source_offset(0, 5), Some(7));
+        // Between blocks: the next one, at its start.
+        assert_eq!(doc.block_at(8), Some((1, 0)));
     }
 }

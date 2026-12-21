@@ -280,9 +280,9 @@ impl TaskDetail {
     }
 
     /// Esc leaves the notes source first, then the full page, then closes.
-    fn escape(&mut self, cx: &mut Context<Self>) {
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.source_notes {
-            self.show_blocks(cx);
+            self.show_blocks(window, cx);
         } else if self.full_page {
             self.set_full_page(false, cx);
         } else {
@@ -291,14 +291,22 @@ impl TaskDetail {
     }
 
     /// Back from the source to the block editor.
-    fn show_blocks(&mut self, cx: &mut Context<Self>) {
+    fn show_blocks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.source_notes = false;
+        let at = self.notes.read(cx).selected_range().start;
         if let Some(task) = self
             .task
             .and_then(|id| self.store.read(cx).task(id).cloned())
         {
             self.blocks.update(cx, |b, cx| {
                 b.load(&task.notes, TaskStore::task_dir(task.id), cx)
+            });
+            // Open the block the source caret was in, once the blocks are laid out.
+            cx.on_next_frame(window, move |this, window, cx| {
+                if !this.source_notes {
+                    this.blocks
+                        .update(cx, |b, cx| b.focus_source_offset(at, window, cx));
+                }
             });
         }
         cx.notify();
@@ -311,12 +319,21 @@ impl TaskDetail {
         else {
             return;
         };
+        // Where the user was in the block editor, in the source.
+        let at = self
+            .blocks
+            .read(cx)
+            .source_offset(cx)
+            .filter(|at| task.notes.is_char_boundary(*at));
         // The store is the source of truth while the block editor shows.
         self.source_notes = true;
         self.notes.update(cx, |n, cx| {
             n.set_value(task.notes, window, cx);
             n.focus(window, cx);
         });
+        if let Some(at) = at {
+            markdown_source::place_caret(&self.notes, at, self.drag_scroll.handle(), window, cx);
+        }
         self.source_colors = Some(markdown_source::highlight(&self.notes, cx));
         cx.notify();
     }
@@ -580,7 +597,7 @@ impl TaskDetail {
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.source_notes {
-                    this.show_blocks(cx);
+                    this.show_blocks(window, cx);
                 } else {
                     this.edit_notes(window, cx);
                 }
@@ -695,7 +712,7 @@ impl Render for TaskDetail {
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
-            .on_action(cx.listener(|this, _: &Escape, _, cx| this.escape(cx)))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
             .child(self.render_toolbar(&task, &theme, cx))
             .child(
                 div()
