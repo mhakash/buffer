@@ -31,7 +31,7 @@ Deleting a page block deletes the page and its sub-pages, like Notion: they leav
 once. ⌘Z (or pasting the block back) restores them until Buffer quits; they're removed for good
 the next time it starts. The **⋯** menu and the trash button delete with a confirmation instead.
 
-| Search | **Search notes** at the top of the section (⌘P): filters titles, property values and note text (read from the files in the background), newest edit first; Enter opens the first match, Esc clears |
+| Search | **Search** in the sidebar or ⌘P searches notes and tasks together ([Search](shortcuts.md#search)) |
 
 ## Mentions
 

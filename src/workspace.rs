@@ -21,8 +21,8 @@ use gpui_kit::{
 use crate::{
     actions::{
         CloseTab, CloseWindow, DuplicateTab, GoBack, GoForward, NewNote, NewTab, NewTask,
-        NewWorkspace, NextTab, OpenNote, PreviousTab, SearchNotes, ShowBlocks, ShowFocus,
-        ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        NewWorkspace, NextTab, OpenNote, PreviousTab, Search, ShowBlocks, ShowFocus, ShowNotes,
+        ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{fx, icon_button, lightbox},
     focus::FocusTimer,
@@ -30,8 +30,8 @@ use crate::{
     notes::{IndexChanged, NoteId, NoteStore},
     pages::{
         BlocksPage, CloseSettings, DetailEvent, FocusPage, NoteSelected, NoteTree, NotesPage,
-        OpenTask, PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SettingsPage, SettingsSection,
-        TaskDetail, TasksPage, TreeEvent,
+        OpenTask, PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SearchEvent, SearchPanel,
+        SettingsPage, SettingsSection, TaskDetail, TasksPage, TreeEvent,
     },
     prefs, session,
     tasks::TaskStore,
@@ -55,6 +55,10 @@ const SCRIM_SPRING: SpringConfig = SpringConfig::new(300., 34.6, 1.);
 const SETTINGS_MAX_W: f32 = 1040.;
 const SETTINGS_MAX_H: f32 = 760.;
 const SETTINGS_MARGIN: f32 = 48.;
+/// Search panel size bounds; it sits this share of the window height from the top.
+const SEARCH_MAX_W: f32 = 960.;
+const SEARCH_MAX_H: f32 = 620.;
+const SEARCH_TOP: f32 = 0.1;
 
 pub struct Workspace {
     focus_handle: FocusHandle,
@@ -69,6 +73,9 @@ pub struct Workspace {
     settings: Entity<SettingsPage>,
     /// Settings shows as a modal over the page.
     settings_open: bool,
+    /// Search (⌘P) shows as a modal over the page.
+    search: Entity<SearchPanel>,
+    search_open: bool,
     detail: Entity<TaskDetail>,
     /// Root of the workspace the stores were loaded from.
     root: PathBuf,
@@ -104,6 +111,7 @@ struct Content {
     tree: Entity<NoteTree>,
     blocks: Entity<BlocksPage>,
     settings: Entity<SettingsPage>,
+    search: Entity<SearchPanel>,
     detail: Entity<TaskDetail>,
     subscriptions: Vec<Subscription>,
 }
@@ -116,11 +124,12 @@ impl Content {
         let tasks = cx.new(|cx| TasksPage::new(store.clone(), window, cx));
         let focus = cx.new(|cx| FocusPage::new(timer.clone(), store.clone(), cx));
         let notes = cx.new(|cx| NotesPage::new(store.clone(), window, cx));
-        let tree = cx.new(|cx| NoteTree::new(&notes, window, cx));
+        let tree = cx.new(|cx| NoteTree::new(&notes, cx));
         let blocks = cx.new(|cx| BlocksPage::new(window, cx));
         let settings = cx.new(|cx| SettingsPage::new(store.clone(), window, cx));
         let note_store = notes.read(cx).store();
         let detail = cx.new(|cx| TaskDetail::new(store.clone(), note_store.clone(), window, cx));
+        let search = cx.new(|cx| SearchPanel::new(note_store.clone(), store.clone(), window, cx));
         let subscriptions = vec![
             // Tab titles show note titles.
             cx.subscribe(&note_store, |this, _, _: &IndexChanged, cx| {
@@ -176,6 +185,9 @@ impl Content {
                 window,
                 |this, _, _: &CloseSettings, window, cx| this.close_settings(window, cx),
             ),
+            cx.subscribe_in(&search, window, |this, _, e: &SearchEvent, window, cx| {
+                this.on_search(e, window, cx)
+            }),
         ];
         Self {
             store,
@@ -186,6 +198,7 @@ impl Content {
             tree,
             blocks,
             settings,
+            search,
             detail,
             subscriptions,
         }
@@ -271,6 +284,8 @@ impl Workspace {
             blocks: content.blocks,
             settings: content.settings,
             settings_open: false,
+            search: content.search,
+            search_open: false,
             detail: content.detail,
             _clock: clock,
             _session: session,
@@ -295,6 +310,8 @@ impl Workspace {
         self.tree = content.tree;
         self.blocks = content.blocks;
         self.settings = content.settings;
+        self.search = content.search;
+        self.search_open = false;
         self.detail = content.detail;
         self._subscriptions = content.subscriptions;
         // Its places belong to the old workspace.
@@ -506,8 +523,61 @@ impl Workspace {
         }
     }
 
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_open = false;
+        self.search_open = true;
+        self.search.update(cx, |s, cx| s.open(window, cx));
+        cx.notify();
+    }
+
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_open {
+            self.search_open = false;
+            self.focus_page(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn on_search(&mut self, event: &SearchEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let SearchEvent::Open {
+            source,
+            section,
+            new_tab,
+        } = event
+        else {
+            self.close_search(window, cx);
+            return;
+        };
+        self.search_open = false;
+        let place = match *source {
+            crate::search::Source::Note(id) => Place {
+                note: Some(id),
+                ..Place::page(Page::Notes)
+            },
+            crate::search::Source::Task(id) => Place {
+                task: Some(id),
+                ..Place::page(Page::Tasks)
+            },
+        };
+        if *new_tab {
+            self.open_tab(place, History::default(), window, cx);
+            return;
+        }
+        match *source {
+            crate::search::Source::Note(id) => {
+                self.navigate(Page::Notes, window, cx);
+                let section = section.clone();
+                self.notes
+                    .update(cx, |n, cx| n.open_at(id, section, window, cx));
+            }
+            crate::search::Source::Task(id) => self.open_task(id, window, cx),
+        }
+        cx.notify();
+    }
+
     fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_open = false;
+        self.search_open = false;
         self.active = page;
         self.tree
             .update(cx, |t, cx| t.set_active(page == Page::Notes, cx));
@@ -750,7 +820,18 @@ impl Workspace {
 
     fn render_sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let ambient = fx::ambient(cx);
-        let mut main = Vec::new();
+        let mut main = vec![
+            nav_row(
+                "Search",
+                IconName::Search,
+                crate::actions::keys("⌘P"),
+                self.search_open,
+                None,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)))
+            .into_any_element(),
+        ];
         for page in Page::MAIN {
             main.push(self.render_nav_item(page, theme, ambient, cx));
         }
@@ -1112,11 +1193,12 @@ impl Render for Workspace {
                 cx.listener(|this, _: &PreviousTab, window, cx| this.cycle_tab(-1, window, cx)),
             )
             .on_action(|_: &ToggleSidebar, _, cx| toggle_sidebar(cx))
-            .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
-                if prefs::get(cx).sidebar_hidden {
-                    toggle_sidebar(cx);
+            .on_action(cx.listener(|this, _: &Search, window, cx| {
+                if this.search_open {
+                    this.close_search(window, cx)
+                } else {
+                    this.open_search(window, cx)
                 }
-                this.tree.update(cx, |t, cx| t.focus_search(window, cx));
             }))
             // Dragging the detail panel's left edge: width follows the pointer; saved on drop.
             .on_drag_move::<ResizePanel>(cx.listener(
@@ -1230,6 +1312,9 @@ impl Render for Workspace {
             .when(self.settings_open, |this| {
                 this.child(self.render_settings(window, &theme, cx))
             })
+            .when(self.search_open, |this| {
+                this.child(self.render_search(window, &theme, cx))
+            })
             .children(lightbox::render(window, cx))
     }
 }
@@ -1289,6 +1374,66 @@ impl Workspace {
                     }),
             )
             .with_animation("settings-scrim", ease(), |el, t| el.opacity(t))
+    }
+}
+
+impl Workspace {
+    /// The search panel, near the top of the window over everything; a click on the dim area
+    /// around it closes it.
+    fn render_search(
+        &self,
+        window: &Window,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let vh = f32::from(viewport.height);
+        let width = (f32::from(viewport.width) - 2. * SETTINGS_MARGIN).min(SEARCH_MAX_W);
+        let top = (vh * SEARCH_TOP).max(EDGE);
+        let height = (vh - top - SETTINGS_MARGIN).min(SEARCH_MAX_H);
+        let ease = || Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint());
+        div()
+            .id("search-scrim")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .flex_col()
+            .items_center()
+            .pt(px(top))
+            .bg(if theme.is_dark() {
+                theme.background.opacity(0.72)
+            } else {
+                theme.foreground.opacity(0.28)
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.close_search(window, cx)),
+            )
+            .child(
+                div()
+                    .id("search-modal")
+                    .w(px(width))
+                    .h(px(height))
+                    .rounded_xl()
+                    .overflow_hidden()
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .shadow(vec![gpui_kit::BoxShadow {
+                        color: gpui_kit::black().opacity(0.25),
+                        offset: gpui_kit::point(px(0.), px(16.)),
+                        blur_radius: px(56.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(self.search.clone())
+                    .with_animation("search-modal", ease(), |el, t| {
+                        el.opacity(t).relative().top(px((1. - t) * 8.))
+                    }),
+            )
+            .with_animation("search-scrim", ease(), |el, t| el.opacity(t))
     }
 }
 

@@ -1,4 +1,4 @@
-//! The Notes section of the sidebar, Notion-style: a search field, then every note as a tree
+//! The Notes section of the sidebar, Notion-style: every note as a tree
 //! of one-line rows (sub-pages nested under a disclosure chevron, in the order of their page
 //! blocks). Rows drag to reorder or nest; hover shows add-sub-page and a menu. Opening and
 //! creating notes goes through [`TreeEvent`] (Workspace switches to the Notes page); the tree
@@ -13,7 +13,6 @@ use std::{collections::HashSet, time::Duration};
 
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, Theme, h_flex,
-    input::{Escape, Input, InputEvent, InputState},
     menu::{DropdownMenu, PopupMenuItem},
     v_flex,
 };
@@ -25,7 +24,7 @@ use gpui_kit::{
 use super::notes::{NoteSelected, NotesPage, delete_message};
 use crate::{
     components::{confirm::confirm_delete, icon_button},
-    notes::{IndexChanged, NoteId, NoteStore, Placement, search},
+    notes::{IndexChanged, NoteId, NoteStore, Placement},
 };
 
 pub const ROW_H: f32 = 28.;
@@ -33,8 +32,6 @@ pub const ROW_H: f32 = 28.;
 const INDENT: f32 = 12.;
 /// Hovering a collapsed note this long while dragging opens it.
 const EXPAND_MS: u64 = 600;
-/// Search starts this long after the last keystroke.
-const SEARCH_DELAY_MS: u64 = 120;
 
 pub enum TreeEvent {
     Open(NoteId),
@@ -101,12 +98,6 @@ pub struct NoteTree {
     /// The Notes page is showing (otherwise nothing is highlighted).
     active: bool,
     expanded: HashSet<NoteId>,
-    search: Entity<InputState>,
-    /// Notes matching the search, newest edit first (filled in the background).
-    results: Vec<NoteId>,
-    /// A search is running for the current query.
-    pending: bool,
-    _searching: Option<Task<()>>,
     drop_target: Option<DropTarget>,
     /// The note being dragged and everything under it (no target inside it).
     dragging: Option<Vec<NoteId>>,
@@ -119,10 +110,9 @@ pub struct NoteTree {
 }
 
 impl NoteTree {
-    pub fn new(notes: &Entity<NotesPage>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(notes: &Entity<NotesPage>, cx: &mut Context<Self>) -> Self {
         let store = notes.read(cx).store();
         let selected = notes.read(cx).selected();
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search notes"));
         let subscriptions = vec![
             // Titles and structure only: typing in a note doesn't redraw the tree.
             cx.subscribe(&store, |_, _, _: &IndexChanged, cx| cx.notify()),
@@ -131,29 +121,12 @@ impl NoteTree {
                 this.reveal(cx);
                 cx.notify();
             }),
-            cx.subscribe_in(
-                &search,
-                window,
-                |this, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::Change => this.run_search(cx),
-                    InputEvent::PressEnter { .. } => {
-                        if let Some(first) = this.results.first().copied() {
-                            this.open(first, window, cx);
-                        }
-                    }
-                    _ => {}
-                },
-            ),
         ];
         let mut this = Self {
             store,
             selected,
             active: false,
             expanded: HashSet::new(),
-            search,
-            results: Vec::new(),
-            pending: false,
-            _searching: None,
             drop_target: None,
             dragging: None,
             layout: Vec::new(),
@@ -188,11 +161,6 @@ impl NoteTree {
         }
     }
 
-    /// ⌘P: put the caret in the search field.
-    pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.update(cx, |s, cx| s.focus(window, cx));
-    }
-
     /// Expands the selected note's ancestors so its row is visible.
     fn reveal(&mut self, cx: &Context<Self>) {
         if let Some(id) = self.selected {
@@ -201,54 +169,11 @@ impl NoteTree {
         }
     }
 
-    fn query(&self, cx: &Context<Self>) -> String {
-        self.search.read(cx).value().trim().to_string()
-    }
-
-    /// Searches titles and properties (in the index) and the note files, off the UI thread.
-    fn run_search(&mut self, cx: &mut Context<Self>) {
-        let query = self.query(cx);
-        if query.is_empty() {
-            self.results.clear();
-            self.pending = false;
-            self._searching = None;
-            cx.notify();
-            return;
-        }
-        self._searching = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(SEARCH_DELAY_MS))
-                .await;
-            let Ok(entries) = this.update(cx, |this, cx| this.store.read(cx).search_snapshot())
-            else {
-                return;
-            };
-            let found = cx
-                .background_executor()
-                .spawn(async move { search(&entries, &query) })
-                .await;
-            this.update(cx, |this, cx| {
-                this.results = found;
-                this.pending = false;
-                cx.notify();
-            })
-            .ok();
-        }));
-        self.pending = true;
-        cx.notify();
-    }
-
-    fn open(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.query(cx).is_empty() {
-            self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        }
+    fn open(&mut self, id: NoteId, cx: &mut Context<Self>) {
         cx.emit(TreeEvent::Open(id));
     }
 
-    fn open_in_new_tab(&mut self, id: NoteId, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.query(cx).is_empty() {
-            self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        }
+    fn open_in_new_tab(&mut self, id: NoteId, cx: &mut Context<Self>) {
         cx.emit(TreeEvent::OpenInNewTab(id));
     }
 
@@ -380,30 +305,6 @@ impl NoteTree {
             out.push((id, note.title().into(), depth, has_children));
         }
         out
-    }
-
-    fn render_search(&self, theme: &Theme) -> impl IntoElement {
-        h_flex()
-            .h(px(ROW_H))
-            .px_2()
-            .gap_2()
-            .rounded_md()
-            .text_sm()
-            .hover(|s| s.bg(theme.secondary))
-            .child(
-                Icon::new(IconName::Search)
-                    .small()
-                    .text_color(theme.muted_foreground),
-            )
-            .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.search)
-                        .appearance(false)
-                        .xsmall()
-                        .px_0()
-                        .cleanable(true),
-                ),
-            )
     }
 
     fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -547,11 +448,9 @@ impl NoteTree {
                                     .item(
                                         PopupMenuItem::new("Open in new tab")
                                             .icon(IconName::ExternalLink)
-                                            .on_click(move |_, window, cx| {
+                                            .on_click(move |_, _, cx| {
                                                 tree_tab
-                                                    .update(cx, |t, cx| {
-                                                        t.open_in_new_tab(id, window, cx)
-                                                    })
+                                                    .update(cx, |t, cx| t.open_in_new_tab(id, cx))
                                                     .ok();
                                             }),
                                     )
@@ -653,11 +552,11 @@ impl NoteTree {
             .child(lead)
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .when(!dragging, |s| s.child(actions))
-            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 if e.modifiers().secondary(cx) {
-                    this.open_in_new_tab(id, window, cx)
+                    this.open_in_new_tab(id, cx)
                 } else {
-                    this.open(id, window, cx)
+                    this.open(id, cx)
                 }
             }))
             .when(draggable, |s| {
@@ -682,22 +581,7 @@ impl Render for NoteTree {
             self.drop_target = None;
             self._expand_timer = None;
         }
-        let searching = !self.query(cx).is_empty();
-        let rows: Vec<AnyElement> = if searching {
-            self.layout.clear();
-            let found: Vec<(NoteId, SharedString)> = {
-                let store = self.store.read(cx);
-                self.results
-                    .iter()
-                    .filter(|id| store.exists(**id))
-                    .filter_map(|id| Some((*id, store.note(*id)?.title().into())))
-                    .collect()
-            };
-            found
-                .into_iter()
-                .map(|(id, title)| self.render_row(id, title, 0, false, false, &theme, cx))
-                .collect()
-        } else {
+        let rows: Vec<AnyElement> = {
             let rows = self.rows(cx);
             self.layout = rows
                 .iter()
@@ -714,21 +598,14 @@ impl Render for NoteTree {
                 })
                 .collect()
         };
-        let empty = rows.is_empty() && !(searching && self.pending);
+        let empty = rows.is_empty();
         let end_line = self.drop_target == Some(DropTarget::End);
 
         v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
             .on_drop(cx.listener(|this, drag: &NoteDrag, _, cx| this.drop_note(drag.id, cx)))
-            .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                this.search.update(cx, |s, cx| s.set_value("", window, cx));
-                this.focus_handle.focus(window, cx);
-            }))
-            .child(self.render_search(&theme))
-            .when(!searching, |this| {
-                this.child(self.render_header(&theme, cx))
-            })
+            .child(self.render_header(&theme, cx))
             .child(
                 div()
                     .id("note-tree")
@@ -775,18 +652,12 @@ impl Render for NoteTree {
                                 .py_1()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .when(!searching, |s| {
-                                    s.cursor_pointer()
-                                        .hover(|s| s.text_color(theme.foreground))
-                                        .on_click(cx.listener(|_, _, _, cx| {
-                                            cx.emit(TreeEvent::Create(None))
-                                        }))
-                                })
-                                .child(if searching {
-                                    "No matching notes"
-                                } else {
-                                    "Add a note"
-                                }),
+                                .cursor_pointer()
+                                .hover(|s| s.text_color(theme.foreground))
+                                .on_click(
+                                    cx.listener(|_, _, _, cx| cx.emit(TreeEvent::Create(None))),
+                                )
+                                .child("Add a note"),
                         )
                     }),
             )

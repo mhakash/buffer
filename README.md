@@ -61,7 +61,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Files live in the content: upload, link or create text files, or drop them from Finder
 - Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
 - `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page
-- Search across content and properties (⌘P); tags shared with tasks
+- One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks
 
 **Custom blocks**
 - A ```` ```block name ```` fence runs your script (any language) and renders the Markdown it prints or returns

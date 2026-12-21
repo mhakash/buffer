@@ -903,6 +903,36 @@ impl NoteStore {
             })
             .collect()
     }
+
+    /// Every visible note for the unified search ([`crate::search`]), most recently edited
+    /// first; trails are the titles of the pages above.
+    pub fn search_docs(&self) -> Vec<crate::search::Doc> {
+        self.recent()
+            .into_iter()
+            .filter_map(|id| {
+                let n = self.note(id)?;
+                let trail = self
+                    .ancestors(id)
+                    .iter()
+                    .filter_map(|a| Some(self.note(*a)?.title()))
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                Some(crate::search::Doc {
+                    source: crate::search::Source::Note(id),
+                    title: n.title(),
+                    trail,
+                    edited: n.updated_at,
+                    meta: n
+                        .props
+                        .iter()
+                        .map(|p| p.value.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    body: crate::search::Body::File(storage::path(&Note::file(id))),
+                })
+            })
+            .collect()
+    }
 }
 
 /// One note for [`search`].

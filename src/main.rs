@@ -14,6 +14,7 @@ mod net;
 mod notes;
 mod pages;
 mod prefs;
+mod search;
 mod session;
 mod storage;
 mod tasks;

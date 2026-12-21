@@ -2,6 +2,7 @@ mod blocks;
 mod focus;
 mod note_tree;
 mod notes;
+mod search;
 mod settings;
 mod task_detail;
 mod tasks;
@@ -12,6 +13,7 @@ pub use blocks::BlocksPage;
 pub use focus::FocusPage;
 pub use note_tree::{NoteTree, ROW_H as TREE_ROW_H, TreeEvent};
 pub use notes::{NoteSelected, NotesPage};
+pub use search::{SearchEvent, SearchPanel};
 pub use settings::{CloseSettings, Section as SettingsSection, SettingsPage};
 pub use task_detail::{
     DetailEvent, OpenTask, PANEL_DEFAULT_W, PANEL_MIN_W, ResizeGhost, ResizePanel, TaskDetail,
