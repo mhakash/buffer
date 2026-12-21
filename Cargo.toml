@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.49.7"
+version = "0.50.0"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -23,13 +23,8 @@ ureq = "3"
 futures = "0.3"
 data-url = "0.3"
 # Mermaid diagrams in Markdown, rendered to SVG natively (no browser/Node). A port of Mermaid.js
-# (same layouts as GitHub). `all-diagrams` is every type the crate ships (tree view, C4, sankey, …).
-merman = { version = "=0.9.3", default-features = false, features = [
-    "all-diagrams",
-    "layout-cytoscape",
-    "layout-elk",
-    "svg",
-] }
+# (same layouts as GitHub). The defaults: every diagram type, SVG, and the Dagre/ELK/Cytoscape layouts.
+merman = "=0.12.5"
 # Image downloads (convert to PNG/JPG/WebP; read what notes show): the version and codecs
 # GPUI already builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }

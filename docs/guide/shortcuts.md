@@ -31,6 +31,9 @@ switches light and dark. **Time format** switches every displayed time (title-ba
 and note timestamps, work-log lines) between 12-hour (`02:05 PM`) and 24-hour (`14:05`, the
 default); file names and backups always stay 24-hour. **Live indicators** turns off the pulse on the
 running timer and running blocks (saves battery); they also pause while the window is in the background.
+**Diagrams** picks how Mermaid diagrams look by default, from a preview of each: **Match app** (the
+app's own colors) or one of merman's built-in themes, in the app's light/dark mode when the theme has
+both ([per diagram](notes.md)).
 macOS "Reduce motion" is honoured by every animation.
 
 The palette lives in `themes/buffer.json` ([development](../development.md#themes)).

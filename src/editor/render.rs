@@ -448,7 +448,7 @@ impl BlockEditor {
         })
     }
 
-    /// "Download" and "Edit" in a rendered diagram's top corner, shown on hover: a click on
+    /// "Theme", "Download" and "Edit" in a rendered diagram's top corner, shown on hover: a click on
     /// the diagram itself opens the full view.
     fn render_diagram_actions(&self, id: u64, theme: &Theme, cx: &Context<Self>) -> AnyElement {
         let action = |name: &'static str, icon: IconName, label: &'static str| {
@@ -470,6 +470,20 @@ impl BlockEditor {
             .text_color(theme.muted_foreground)
             .opacity(0.)
             .group_hover(format!("blk-{id}"), |s| s.opacity(1.))
+            .child(
+                h_flex()
+                    .id(("blk-diagram-theme", id))
+                    .gap_1()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(theme.foreground))
+                    .child(Icon::empty().path("icons/palette.svg").xsmall())
+                    .child("Theme")
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_theme_menu(id, event.position(), window, cx);
+                    })),
+            )
             .child(
                 action("blk-diagram-download", IconName::Download, "Download").on_click(
                     cx.listener(move |this, event: &ClickEvent, window, cx| {

@@ -39,6 +39,23 @@ impl BlockEditor {
         self.changed(cx);
     }
 
+    /// Names `look` in diagram `id`'s source (`None`: the Settings default).
+    pub(super) fn set_diagram_look(
+        &mut self,
+        id: u64,
+        look: Option<crate::components::Look>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.index_of(id) else { return };
+        let text = crate::components::set_diagram_look(&self.doc.blocks[ix].text, look);
+        if text == self.doc.blocks[ix].text {
+            return;
+        }
+        self.checkpoint();
+        self.doc.blocks[ix].set_text(text);
+        self.changed(cx);
+    }
+
     /// Smallest range covering `ids` (ids are contiguous for selections and drags).
     pub(super) fn range_of_ids(&self, ids: &[u64]) -> Option<Range<usize>> {
         let ixs: Vec<usize> = ids.iter().filter_map(|id| self.index_of(*id)).collect();

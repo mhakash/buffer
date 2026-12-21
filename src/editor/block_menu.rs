@@ -19,7 +19,7 @@ use crate::blocks::{
     self,
     model::{fence_type, parse_config},
 };
-use crate::components::{Download, diagram_download, resolve_image};
+use crate::components::{Download, Look, diagram_download, diagram_look, resolve_image};
 
 pub(super) struct BlockMenu {
     menu: Entity<PopupMenu>,
@@ -89,6 +89,48 @@ impl BlockEditor {
     ) {
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             download_items(menu, &download).min_w(px(120.))
+        });
+        self.show_menu(menu, position, window, cx);
+    }
+
+    /// A diagram's theme: the Settings default, or one of its own.
+    pub(super) fn open_theme_menu(
+        &mut self,
+        id: u64,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.index_of(id) else { return };
+        let own = diagram_look(&self.doc.blocks[ix].text);
+        let default = Look::default(cx);
+        let this = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let pick = |look: Option<Look>| {
+                let this = this.clone();
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    this.update(cx, |editor, cx| editor.set_diagram_look(id, look, cx))
+                        .ok();
+                }
+            };
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(format!("Default · {}", default.name()))
+                        .checked(own.is_none())
+                        .on_click(pick(None)),
+                )
+                .separator();
+            Look::all()
+                .fold(menu, |menu, look| {
+                    menu.item(
+                        PopupMenuItem::new(look.name())
+                            .checked(own == Some(look))
+                            .on_click(pick(Some(look))),
+                    )
+                })
+                .min_w(px(180.))
+                .max_h(px(360.))
+                .scrollable(true)
         });
         self.show_menu(menu, position, window, cx);
     }

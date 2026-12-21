@@ -29,6 +29,10 @@ pub struct Prefs {
     /// How times are displayed (clocks, logs, timestamps). Filenames and backups stay 24-hour.
     #[serde(default)]
     pub time_format: TimeFormat,
+    /// Default look of Mermaid diagrams: a merman built-in theme id, or none to match the app.
+    /// A diagram can override it (`components::diagram::Look`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram_theme: Option<String>,
 }
 
 /// Time display format. File names and backup stamps always use 24-hour (sortable, unique).
@@ -97,6 +101,7 @@ impl Default for Prefs {
             sidebar_hidden: false,
             sidebar_width: sidebar_width(),
             time_format: TimeFormat::default(),
+            diagram_theme: None,
         }
     }
 }

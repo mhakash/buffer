@@ -1,6 +1,7 @@
 //! Mermaid diagrams: ```mermaid fences rendered to SVG natively with `merman`, styled from the
-//! app theme (neutral nodes, ELK routing, edge label chips, sequence avatars), shown at natural
-//! size, opened in the full view and offered as downloads.
+//! app theme (neutral nodes, ELK routing, edge label chips, sequence avatars) or one of merman's
+//! built-in themes ([`Look`]), shown at natural size, opened in the full view and offered as
+//! downloads.
 
 use std::{
     collections::HashMap,
@@ -14,12 +15,19 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, CursorStyle, Hsla, Image, ImageFormat, ImageSource, InteractiveElement, IntoElement,
-    ParentElement, Rgba, StatefulInteractiveElement, Styled, TextSystem, Window, div, img, px,
+    AnyElement, App, CursorStyle, Hsla, Image, ImageFormat, ImageSource, InteractiveElement,
+    IntoElement, ParentElement, Rgba, SharedString, StatefulInteractiveElement, Styled,
+    StyledImage, TextSystem, Window, div, img, px,
+};
+
+use merman::theme::{
+    Appearance as Shade, BuiltinPreset, ResolvedTheme, ThemeCompiler, ThemePrecedence,
+    ThemeSelection,
 };
 
 use super::download::Download;
 use super::lightbox;
+use crate::prefs;
 
 const MERMAID: &str = "mermaid";
 
@@ -30,12 +38,159 @@ struct Diagram {
     source: String,
 }
 
-/// A rendered diagram: SVG text (re-scaled for the full view), shown image, natural size.
+/// A rendered diagram: SVG text (re-scaled for the full view), shown image, natural size, and
+/// the card surface it sits on.
 #[derive(Clone)]
 struct Rendered {
     svg: Arc<str>,
     image: Arc<Image>,
     size: (f32, f32),
+    surface: Hsla,
+}
+
+/// How a diagram is styled: the app's own look, or one of merman's built-in themes (in the
+/// app's light/dark mode when the theme has it). Settings picks the default
+/// (`Prefs::diagram_theme`); a diagram overrides it with a `%% theme: <id>` line, a Mermaid
+/// comment other renderers ignore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Look {
+    App,
+    Preset(BuiltinPreset),
+}
+
+/// The directive a diagram names its look with.
+const LOOK_DIRECTIVE: &str = "theme:";
+
+impl Look {
+    /// "Match app", then every built-in theme in merman's catalog order.
+    pub fn all() -> impl Iterator<Item = Look> {
+        std::iter::once(Look::App).chain(BuiltinPreset::ALL.iter().map(|p| Look::Preset(*p)))
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Look::App => "app",
+            Look::Preset(p) => p.as_str(),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Look> {
+        match id.trim() {
+            "app" => Some(Look::App),
+            id => BuiltinPreset::from_id(id).map(Look::Preset),
+        }
+    }
+
+    pub fn name(self) -> SharedString {
+        match self {
+            Look::App => "Match app".into(),
+            Look::Preset(p) => catalog_entry(p)
+                .map(|e| e.name.clone().into())
+                .unwrap_or_else(|| p.as_str().into()),
+        }
+    }
+
+    pub fn description(self) -> SharedString {
+        match self {
+            Look::App => "Buffer's own colors, in light and dark".into(),
+            Look::Preset(p) => catalog_entry(p)
+                .map(|e| e.description.clone().into())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The default from Settings.
+    pub fn default(cx: &App) -> Look {
+        prefs::get(cx)
+            .diagram_theme
+            .as_deref()
+            .and_then(Look::from_id)
+            .unwrap_or(Look::App)
+    }
+}
+
+fn catalog_entry(preset: BuiltinPreset) -> Option<&'static merman::theme::ThemePresetEntry> {
+    merman::theme::catalog()
+        .ok()?
+        .presets
+        .iter()
+        .find(|e| e.id == preset)
+}
+
+/// The `%% theme: <id>` line a diagram names its look with: its line index and look.
+fn look_line(source: &str) -> Option<(usize, Look)> {
+    source.lines().enumerate().find_map(|(ix, line)| {
+        let id = line
+            .trim()
+            .strip_prefix("%%")?
+            .trim_start()
+            .strip_prefix(LOOK_DIRECTIVE)?;
+        Some((ix, Look::from_id(id)?))
+    })
+}
+
+/// The look a diagram's source names, if any.
+pub fn diagram_look(source: &str) -> Option<Look> {
+    look_line(source).map(|(_, look)| look)
+}
+
+/// `source` naming `look` (`None`: the Settings default). The line goes first, or right after
+/// a frontmatter block, which Mermaid needs on the first line.
+pub fn set_diagram_look(source: &str, look: Option<Look>) -> String {
+    let mut lines: Vec<&str> = source.lines().collect();
+    if let Some((ix, _)) = look_line(source) {
+        lines.remove(ix);
+    }
+    let directive;
+    if let Some(look) = look {
+        directive = format!("%% {LOOK_DIRECTIVE} {}", look.id());
+        let at = match lines.first().map(|l| l.trim()) {
+            Some("---") => lines
+                .iter()
+                .skip(1)
+                .position(|l| l.trim() == "---")
+                .map_or(0, |end| end + 2),
+            _ => 0,
+        };
+        lines.insert(at, &directive);
+    }
+    let mut out = lines.join("\n");
+    if source.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// A built-in theme resolved for the app's mode, once per (theme, mode).
+fn resolved(preset: BuiltinPreset, dark: bool) -> Result<Arc<ResolvedTheme>, String> {
+    static RESOLVED: LazyLock<Mutex<HashMap<(BuiltinPreset, bool), Arc<ResolvedTheme>>>> =
+        LazyLock::new(Default::default);
+    let mut cache = RESOLVED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(theme) = cache.get(&(preset, dark)) {
+        return Ok(theme.clone());
+    }
+    let shade = if dark { Shade::Dark } else { Shade::Light };
+    let shade = preset
+        .supported_appearances()
+        .contains(&shade)
+        .then_some(shade);
+    let theme = ThemeCompiler::new()
+        .compile_preset(preset, shade)
+        .map_err(|e| format!("{e:#}"))?;
+    cache.insert((preset, dark), theme.clone());
+    Ok(theme)
+}
+
+/// A built-in theme's canvas as an opaque color (a gradient's first stop).
+fn canvas_color(theme: &ResolvedTheme) -> Hsla {
+    let [r, g, b, _] = theme.roles().canvas.first_color().channels();
+    Rgba {
+        r: f32::from(r) / 255.,
+        g: f32::from(g) / 255.,
+        b: f32::from(b) / 255.,
+        a: 1.,
+    }
+    .into()
 }
 
 /// Rendered diagram (or the parse error) per (source, palette), so each renders once.
@@ -73,6 +228,106 @@ fn diagram_surface(theme: &Theme) -> Hsla {
 const DIAGRAM_FONT: &str = "Helvetica Neue";
 #[cfg(windows)]
 const DIAGRAM_FONT: &str = "Segoe UI";
+/// Monospace and serif stand-ins, installed on both platforms or the platform's own.
+#[cfg(not(windows))]
+const DIAGRAM_MONO: &str = "Menlo";
+#[cfg(windows)]
+const DIAGRAM_MONO: &str = "Consolas";
+const DIAGRAM_SERIF: &str = "Georgia";
+
+/// The installed font drawn for a CSS font list, by its generic family: built-in themes ask
+/// for fonts that are rarely installed (IBM Plex, Inter, …), and labels must be measured in
+/// the font they're drawn in.
+fn font_for(list: &str) -> &'static str {
+    let list = list.to_ascii_lowercase();
+    if list.contains("monospace") {
+        DIAGRAM_MONO
+    } else if list.contains("serif") && !list.contains("sans-serif") {
+        DIAGRAM_SERIF
+    } else {
+        DIAGRAM_FONT
+    }
+}
+
+/// Every `font-family` (CSS in `<style>`, `style` attributes, presentation attributes) set to
+/// the installed font [`font_for`] picks, quoted with `'` so it fits in all three.
+fn use_fonts(svg: &str) -> String {
+    const KEY: &str = "font-family";
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(ix) = rest.find(KEY) {
+        let at = svg.len() - rest.len() + ix;
+        out.push_str(&rest[..ix + KEY.len()]);
+        rest = &rest[ix + KEY.len()..];
+        let (sep, value_len) = if let Some(v) = rest.strip_prefix("=\"") {
+            ("=\"", v.find('"').unwrap_or(v.len()))
+        } else if let Some(v) = rest.strip_prefix(':') {
+            let before = &svg[..at];
+            let in_style = before.rfind("<style") > before.rfind("</style>");
+            (":", css_value_len(v, in_style))
+        } else {
+            continue;
+        };
+        let value = &rest[sep.len()..sep.len() + value_len];
+        out.push_str(sep);
+        out.push_str(&format!("'{}'", font_for(&value.replace("&quot;", "\""))));
+        rest = &rest[sep.len() + value_len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Length of a CSS value: up to `;` or `}`. Inside `<style>`, quoted names are skipped whole;
+/// in a `style` attribute quotes are `&quot;` and a bare `"` ends the attribute.
+fn css_value_len(v: &str, in_style: bool) -> usize {
+    let bytes = v.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b';' | b'}' => return i,
+            b'"' if !in_style => return i,
+            b'"' | b'\'' if in_style => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() && bytes[i] != quote {
+                    i += 1;
+                }
+            }
+            b'&' => {
+                while i < bytes.len() && bytes[i] != b';' {
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+/// A built-in theme's canvas layer (base color and texture). The card is painted the base
+/// color instead, so the diagram sits seamlessly on it at any card width.
+fn strip_canvas(svg: &str) -> String {
+    const OPEN: &str = "<g class=\"merman-theme-canvas\"";
+    let Some(start) = svg.find(OPEN) else {
+        return svg.to_string();
+    };
+    let mut depth = 0;
+    let mut i = start;
+    while i < svg.len() {
+        let rest = &svg[i..];
+        if rest.starts_with("<g ") || rest.starts_with("<g>") {
+            depth += 1;
+        } else if rest.starts_with("</g>") {
+            depth -= 1;
+            if depth == 0 {
+                return format!("{}{}", &svg[..start], &svg[i + 4..]);
+            }
+        }
+        i += rest.chars().next().map_or(1, char::len_utf8);
+    }
+    svg.to_string()
+}
 
 /// Neutral node outline, also the edge label chip's.
 fn diagram_border(theme: &Theme) -> Hsla {
@@ -401,10 +656,10 @@ fn rounded_path(points: &[Point]) -> String {
 /// merman paints the fill inline on the shape but leaves the label in the theme's text color,
 /// light on a light fill in dark mode. Such labels switch to the theme's text or background
 /// color, whichever contrasts more with the fill. A label color the author set (`color:`) is
-/// kept. Labels live in `<defs>` as `<g id="…label-N">`, used from the shape's group.
-fn contrast_labels(svg: &str, theme: &Theme) -> String {
-    let (text, back) = (hex(theme.foreground), hex(theme.background));
-    let (Some(text_rgb), Some(back_rgb)) = (parse_hex(&text), parse_hex(&back)) else {
+/// kept. Labels live in `<defs>` as `<g id="…label-N">`, used from the shape's group. `text`
+/// and `back` are `#rrggbb`; built-in themes write hex in upper case.
+fn contrast_labels(svg: &str, text: &str, back: &str) -> String {
+    let (Some(text_rgb), Some(back_rgb)) = (parse_hex(text), parse_hex(back)) else {
         return svg.to_string();
     };
     let mut recolor = Vec::<(&str, &str)>::new();
@@ -429,9 +684,9 @@ fn contrast_labels(svg: &str, theme: &Theme) -> String {
             });
             if let Some(fill) = fill {
                 let ink = if contrast(fill, text_rgb) >= contrast(fill, back_rgb) {
-                    &text
+                    text
                 } else {
-                    &back
+                    back
                 };
                 recolor.push((id, ink));
             }
@@ -443,9 +698,12 @@ fn contrast_labels(svg: &str, theme: &Theme) -> String {
             continue;
         };
         let end = out[start..].find("</g>").map_or(out.len(), |e| start + e);
-        let label = out[start..end]
-            .replace(&format!("fill=\"{text}\""), &format!("fill=\"{ink}\""))
-            .replace(&format!("fill:{text};"), &format!("fill:{ink};"));
+        let mut label = out[start..end].to_string();
+        for text in [text.to_ascii_lowercase(), text.to_ascii_uppercase()] {
+            label = label
+                .replace(&format!("fill=\"{text}\""), &format!("fill=\"{ink}\""))
+                .replace(&format!("fill:{text};"), &format!("fill:{ink};"));
+        }
         out.replace_range(start..end, &label);
     }
     out
@@ -585,8 +843,9 @@ fn avatar(x: f32, y: f32, r: f32, fill: &str, stroke: &str) -> String {
 }
 
 /// merman sizes the root for a browser (`width="100%"`, CSS `max-width`); the rasterizer needs
-/// the natural size as attributes. Also softer shapes: rounded boxes. Returns the size.
-fn polish_svg(svg: &str) -> Option<(String, (f32, f32))> {
+/// the natural size as attributes. Also softer shapes in the app's look (`round`): rounded
+/// boxes. Returns the size.
+fn polish_svg(svg: &str, round: bool) -> Option<(String, (f32, f32))> {
     let root_end = svg.find('>')?;
     let (root, body) = svg.split_at(root_end);
     let view_box = attr(root, "viewBox")?;
@@ -609,7 +868,12 @@ fn polish_svg(svg: &str) -> Option<(String, (f32, f32))> {
             .join(";");
         set_attr(&mut root, "style", &kept);
     }
-    Some((root + &round_boxes(body), (w, h)))
+    let body = if round {
+        round_boxes(body)
+    } else {
+        body.to_string()
+    };
+    Some((root + &body, (w, h)))
 }
 
 /// Square node boxes get rounded corners; boxes that set their own radius keep it (a second
@@ -626,6 +890,56 @@ fn round_boxes(svg: &str) -> String {
             out.push_str(" rx=\"10\" ry=\"10\"");
         }
         rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Mindmap branches start at their parent's center, hidden under it. merman starts them on the
+/// parent's border with a short sideways jog, which leaves wedge-shaped gaps under the node at
+/// the thick top-level stroke widths.
+fn root_mindmap_edges(svg: &str) -> String {
+    const NODE: &str = "mindmap-node_";
+    const EDGE: &str = "mindmap-edge_";
+    if !svg.contains(EDGE) {
+        return svg.to_string();
+    }
+    let mut centers = HashMap::new();
+    let mut rest = svg;
+    while let Some(ix) = rest.find("<g ") {
+        rest = &rest[ix..];
+        let end = rest.find('>').map_or(rest.len(), |e| e + 1);
+        let tag = &rest[..end];
+        rest = &rest[end..];
+        let center = attr(tag, "transform")
+            .and_then(|t| t.strip_prefix("translate(")?.strip_suffix(')'))
+            .and_then(|xy| {
+                let (x, y) = xy.split_once(',')?;
+                Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
+            });
+        if let (Some(id), Some(center)) =
+            (attr(tag, "id").and_then(|i| i.strip_prefix(NODE)), center)
+        {
+            centers.insert(id.to_string(), center);
+        }
+    }
+    let mut out = String::with_capacity(svg.len() + 256);
+    let mut rest = svg;
+    while let Some(ix) = rest.find("<path ") {
+        out.push_str(&rest[..ix]);
+        rest = &rest[ix..];
+        let end = rest.find('>').map_or(rest.len(), |e| e + 1);
+        let mut tag = rest[..end].to_string();
+        rest = &rest[end..];
+        let d = attr(&tag, "id")
+            .and_then(|id| id.strip_prefix(EDGE)?.split('_').next())
+            .and_then(|parent| centers.get(parent))
+            .zip(attr(&tag, "d").and_then(|d| d.strip_prefix('M')))
+            .map(|((x, y), d)| format!("M{x:.3},{y:.3}L{d}"));
+        if let Some(d) = d {
+            set_attr(&mut tag, "d", &d);
+        }
+        out.push_str(&tag);
     }
     out.push_str(rest);
     out
@@ -673,11 +987,19 @@ pub(super) fn scale_svg(svg: &str, (w, h): (f32, f32), scale: f32) -> String {
     root + body
 }
 
-fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<Rendered, String> {
+/// The diagram drawn from `source` in its own look, else `default`.
+fn render_diagram(
+    source: &str,
+    theme: &Theme,
+    default: Look,
+    text: Arc<TextSystem>,
+) -> Result<Rendered, String> {
+    let look = diagram_look(source).unwrap_or(default);
     let config = diagram_config(theme);
     let mut hasher = DefaultHasher::new();
     source.hash(&mut hasher);
     config.to_string().hash(&mut hasher);
+    look.hash(&mut hasher);
     [diagram_surface(theme), diagram_border(theme)]
         .map(hex)
         .hash(&mut hasher);
@@ -686,12 +1008,30 @@ fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<
     cache
         .entry(key)
         .or_insert_with(|| {
-            let svg = render_mermaid(source, config, text)?;
+            let native = match look {
+                Look::App => None,
+                Look::Preset(preset) => Some(resolved(preset, theme.is_dark())?),
+            };
+            let svg = render_mermaid(source, config, native.clone(), text)?;
             let svg = orient_arrows(&svg);
-            let svg = contrast_labels(&svg, theme);
-            let svg = chip_labels(&svg, theme);
-            let svg = polish_sequence(&svg, theme);
-            let (svg, size) = polish_svg(&svg).ok_or("the renderer returned no size")?;
+            let svg = root_mindmap_edges(&svg);
+            // The source's own Mermaid `theme` wins over a built-in one; merman then draws no
+            // canvas layer, and the app's styling applies as usual.
+            let (svg, surface, app_look) = match native {
+                Some(native) if svg.contains("merman-theme-canvas") => {
+                    let canvas = canvas_color(&native);
+                    let [r, g, b, _] = native.roles().text_primary.channels();
+                    let text = format!("#{r:02x}{g:02x}{b:02x}");
+                    let svg = contrast_labels(&svg, &text, &hex(canvas));
+                    (strip_canvas(&use_fonts(&svg)), canvas, false)
+                }
+                _ => {
+                    let svg = contrast_labels(&svg, &hex(theme.foreground), &hex(theme.background));
+                    let svg = chip_labels(&svg, theme);
+                    (polish_sequence(&svg, theme), diagram_surface(theme), true)
+                }
+            };
+            let (svg, size) = polish_svg(&svg, app_look).ok_or("the renderer returned no size")?;
             Ok(Rendered {
                 image: Arc::new(Image::from_bytes(
                     ImageFormat::Svg,
@@ -699,6 +1039,7 @@ fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<
                 )),
                 svg: svg.into(),
                 size,
+                surface,
             })
         })
         .clone()
@@ -708,22 +1049,24 @@ fn render_diagram(source: &str, theme: &Theme, text: Arc<TextSystem>) -> Result<
 fn render_mermaid(
     source: &str,
     config: serde_json::Value,
+    native: Option<Arc<ResolvedTheme>>,
     text: Arc<TextSystem>,
 ) -> Result<String, String> {
     use merman::svg::{
         DeterministicTextMeasurer, MeasurementProfileId, SvgPipeline, TextMeasurementPolicy,
         TextMeasurementProfile, TextMeasurementProfileIdentity,
     };
-    let widths = Mutex::new(HashMap::<(String, u64, bool), f64>::new());
+    let widths = Mutex::new(HashMap::<(String, u64, bool, &str), f64>::new());
     let measurer = DeterministicTextMeasurer::default().with_width_callback(move |s, style| {
         let bold = style
             .font_weight
             .as_deref()
             .is_some_and(|w| w == "bold" || w.parse::<u16>().is_ok_and(|w| w >= 600));
-        let key = (s.to_string(), style.font_size.to_bits(), bold);
+        let family = font_for(style.font_family.as_deref().unwrap_or_default());
+        let key = (s.to_string(), style.font_size.to_bits(), bold, family);
         let mut widths = widths.lock().unwrap_or_else(|e| e.into_inner());
         *widths.entry(key).or_insert_with(|| {
-            let mut f = gpui_kit::font(DIAGRAM_FONT);
+            let mut f = gpui_kit::font(family);
             if bold {
                 f.weight = gpui_kit::FontWeight::BOLD;
             }
@@ -740,15 +1083,21 @@ fn render_mermaid(
         TextMeasurementProfileIdentity::new(id, "1").map_err(|e| format!("{e:#}"))?,
         measurer,
     );
-    let request = merman::SvgRequest {
+    let mut request = merman::SvgRequest {
         environment: merman::SvgEnvironment::deterministic()
             .with_text_measurement_policy(TextMeasurementPolicy::uniform(profile)),
         pipeline: Some(SvgPipeline::resvg_safe()),
         ..merman::SvgRequest::default()
     };
+    if let Some(native) = native {
+        request = request.with_native_theme(
+            ThemeSelection::compiled(native).with_precedence(ThemePrecedence::Source),
+        );
+    }
     let output = merman::Renderer::new()
-        .with_engine(
-            merman::Engine::new().with_site_config(merman::MermaidConfig::from_value(config)),
+        .with_semantic_parser(
+            merman::SemanticParser::new()
+                .with_site_config(merman::MermaidConfig::from_value(config)),
         )
         .render(merman::RenderRequest::svg(
             source,
@@ -760,6 +1109,34 @@ fn render_mermaid(
         return Err("nothing to draw".into());
     };
     Ok(svg.into_parts().0)
+}
+
+/// What theme previews draw: a few shapes, edges and labels.
+const PREVIEW: &str = "flowchart LR\n  A[Draft] -->|review| B{Ready?}\n  B -->|yes| C([Ship])\n  \
+                       B -->|no| D[(Notes)]\n";
+
+/// A small card showing `look` on a sample diagram, filling its parent's width.
+pub fn look_preview(look: Look, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let card = div()
+        .w_full()
+        .h(px(96.))
+        .p_2()
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden();
+    match render_diagram(PREVIEW, theme, look, cx.text_system().clone()) {
+        Ok(diagram) => card
+            .bg(diagram.surface)
+            .child(
+                img(diagram.image.clone())
+                    .size_full()
+                    .object_fit(gpui_kit::ObjectFit::Contain),
+            )
+            .into_any_element(),
+        Err(_) => card.bg(diagram_surface(theme)).into_any_element(),
+    }
 }
 
 /// Opens a diagram in the full view, re-rendered large enough to stay sharp.
@@ -776,14 +1153,14 @@ fn open_diagram(diagram: &Rendered, window: &mut Window, cx: &mut App) {
     } else {
         (diagram.image.clone(), 1.)
     };
-    let surface = diagram_surface(cx.theme());
+    let surface = diagram.surface;
     let canvas = lightbox::Canvas {
         size: diagram.size,
         surface,
         svg: diagram.svg.clone(),
         scale,
     };
-    let download = Download::svg(framed_svg(diagram, surface), DIAGRAM_NAME);
+    let download = Download::svg(framed_svg(diagram), DIAGRAM_NAME);
     lightbox::open(
         ImageSource::Image(image),
         Some(canvas),
@@ -795,7 +1172,12 @@ fn open_diagram(diagram: &Rendered, window: &mut Window, cx: &mut App) {
 
 /// Opens the diagram drawn from `source` in the full view; false when it doesn't parse.
 pub fn open_mermaid(source: &str, window: &mut Window, cx: &mut App) -> bool {
-    let Ok(diagram) = render_diagram(source, cx.theme(), cx.text_system().clone()) else {
+    let Ok(diagram) = render_diagram(
+        source,
+        cx.theme(),
+        Look::default(cx),
+        cx.text_system().clone(),
+    ) else {
         return false;
     };
     open_diagram(&diagram, window, cx);
@@ -811,16 +1193,19 @@ const EXPORT_PAD: f32 = 24.;
 /// The diagram drawn from `source` (in the current theme) as a file to save; `None` when it
 /// doesn't parse.
 pub fn diagram_download(source: &str, cx: &App) -> Option<Download> {
-    let diagram = render_diagram(source, cx.theme(), cx.text_system().clone()).ok()?;
-    Some(Download::svg(
-        framed_svg(&diagram, diagram_surface(cx.theme())),
-        DIAGRAM_NAME,
-    ))
+    let diagram = render_diagram(
+        source,
+        cx.theme(),
+        Look::default(cx),
+        cx.text_system().clone(),
+    )
+    .ok()?;
+    Some(Download::svg(framed_svg(&diagram), DIAGRAM_NAME))
 }
 
 /// A standalone SVG of the diagram on its card surface: its own canvas is transparent and
 /// its text is the theme's foreground, which could vanish on a viewer's background.
-fn framed_svg(diagram: &Rendered, surface: Hsla) -> String {
+fn framed_svg(diagram: &Rendered) -> String {
     let (w, h) = diagram.size;
     let (outer_w, outer_h) = (w + 2. * EXPORT_PAD, h + 2. * EXPORT_PAD);
     let root_end = diagram.svg.find('>').unwrap_or(0);
@@ -832,7 +1217,7 @@ fn framed_svg(diagram: &Rendered, surface: Hsla) -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{outer_w}\" height=\"{outer_h}\" \
          viewBox=\"0 0 {outer_w} {outer_h}\"><rect width=\"{outer_w}\" height=\"{outer_h}\" \
          fill=\"{}\"/>{root}{body}</svg>",
-        hex(surface)
+        hex(diagram.surface)
     )
 }
 
@@ -885,9 +1270,8 @@ impl MarkdownPlugin for MermaidPlugin {
             .gap_2()
             .rounded_2xl()
             .border_1()
-            .border_color(theme.border)
-            .bg(diagram_surface(theme));
-        match render_diagram(source, theme, cx.text_system().clone()) {
+            .border_color(theme.border);
+        match render_diagram(source, theme, Look::default(cx), cx.text_system().clone()) {
             // Natural size, shrunk to the column. `img` alone keeps its intrinsic height when
             // shrunk, so a box sized by aspect ratio carries the layout and the image fills it.
             // Taffy derives the height from the full-column width before `max_w` clamps it, so
@@ -896,7 +1280,7 @@ impl MarkdownPlugin for MermaidPlugin {
                 let (w, h) = diagram.size;
                 let mut hasher = DefaultHasher::new();
                 source.hash(&mut hasher);
-                frame.items_center().child(
+                frame.bg(diagram.surface).items_center().child(
                     div()
                         .id(("mermaid", hasher.finish()))
                         .w_full()
@@ -912,6 +1296,7 @@ impl MarkdownPlugin for MermaidPlugin {
                 )
             }
             Err(err) => frame
+                .bg(diagram_surface(theme))
                 .child(
                     div()
                         .text_sm()
@@ -938,18 +1323,19 @@ mod tests {
     fn frames_the_diagram_on_its_surface() {
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"m\" width=\"40\" height=\"20\" \
                    viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\" fill=\"#ff0000\"/></svg>";
-        let diagram = Rendered {
-            svg: svg.into(),
-            image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec())),
-            size: (40., 20.),
-        };
         let surface = Hsla::from(Rgba {
             r: 0.,
             g: 0.,
             b: 1.,
             a: 1.,
         });
-        let framed = framed_svg(&diagram, surface);
+        let diagram = Rendered {
+            svg: svg.into(),
+            image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec())),
+            size: (40., 20.),
+            surface,
+        };
+        let framed = framed_svg(&diagram);
         let renderer = gpui_kit::SvgRenderer::new(Arc::new(super::super::Assets));
         let png = super::super::download::encode(
             framed.as_bytes(),
@@ -1055,7 +1441,7 @@ mod tests {
             label(3, "#123456"),
             label(4, &text)
         );
-        let out = contrast_labels(&svg, &theme);
+        let out = contrast_labels(&svg, &hex(theme.foreground), &hex(theme.background));
         // Light fill → dark text; no fill, an author color, a dark fill → unchanged.
         assert!(out.contains(&format!(
             "<g id=\"l-1\"><text fill=\"{back}\" style=\"fill:{back};x:1\">"
@@ -1067,6 +1453,62 @@ mod tests {
 
     /// Every family merman ships must parse. A missing Cargo feature fails here with
     /// "Unsupported diagram type: …; enable the `diagram-…` Cargo feature".
+    #[test]
+    fn mindmap_edges_start_under_the_parent() {
+        let svg = "<g class=\"node\" id=\"mindmap-node_0\" transform=\"translate(120, 40)\">\
+                   <g class=\"node\" id=\"mindmap-node_1\" transform=\"translate(60, 130)\">\
+                   <path d=\"M116,75L113,75L60,115\" id=\"mindmap-edge_0_1\" class=\"edge\"/>\
+                   <path d=\"M1,2L3,4\" id=\"flowchart-edge\"/>";
+        let out = root_mindmap_edges(svg);
+        assert!(out.contains("d=\"M120.000,40.000L116,75L113,75L60,115\""));
+        assert!(out.contains("d=\"M1,2L3,4\""));
+    }
+
+    #[test]
+    fn diagram_names_its_look_in_a_comment() {
+        let blueprint = Look::Preset(BuiltinPreset::Blueprint);
+        let plain = "flowchart LR\n  A --> B\n";
+        let themed = set_diagram_look(plain, Some(blueprint));
+        assert_eq!(themed, "%% theme: blueprint\nflowchart LR\n  A --> B\n");
+        assert_eq!(diagram_look(&themed), Some(blueprint));
+        // Replaced, not added twice; then removed for the default.
+        let app = set_diagram_look(&themed, Some(Look::App));
+        assert_eq!(app, "%% theme: app\nflowchart LR\n  A --> B\n");
+        assert_eq!(set_diagram_look(&app, None), plain);
+        // Frontmatter has to stay on the first line.
+        let front = "---\ntitle: Flow\n---\nflowchart LR\n  A --> B";
+        assert_eq!(
+            set_diagram_look(front, Some(blueprint)),
+            "---\ntitle: Flow\n---\n%% theme: blueprint\nflowchart LR\n  A --> B"
+        );
+        // Unknown names and other comments are left alone.
+        assert_eq!(diagram_look("%% theme: nope\nflowchart LR"), None);
+        assert_eq!(diagram_look("%% a note\nflowchart LR"), None);
+    }
+
+    #[test]
+    fn fonts_become_installed_ones_by_generic_family() {
+        let svg = "<style>#m{font-family:\"IBM Plex Mono\", \"Consolas\", monospace;fill:#fff}</style>\
+                   <text style=\"font-family:&quot;Inter&quot;, sans-serif;font-size:12px\">a</text>\
+                   <text font-family=\"&quot;Georgia&quot;, serif\">b</text>";
+        let out = use_fonts(svg);
+        assert!(out.contains(&format!("font-family:'{DIAGRAM_MONO}';fill:#fff}}")));
+        assert!(out.contains(&format!(
+            "style=\"font-family:'{DIAGRAM_FONT}';font-size:12px\""
+        )));
+        assert!(out.contains(&format!("font-family=\"'{DIAGRAM_SERIF}'\"")));
+    }
+
+    #[test]
+    fn drops_the_theme_canvas_layer() {
+        let svg = "<svg><g class=\"merman-theme-canvas\"><rect/><defs><pattern><g><path/></g>\
+                   </pattern></defs></g><g class=\"root\"><rect/></g></svg>";
+        assert_eq!(
+            strip_canvas(svg),
+            "<svg><g class=\"root\"><rect/></g></svg>"
+        );
+    }
+
     #[test]
     fn every_diagram_family_parses() {
         let samples = [
@@ -1133,7 +1575,7 @@ mod tests {
         let renderer = merman::Renderer::new();
         let mut misses = Vec::new();
         for (family, source) in samples {
-            match renderer.prepare_semantic(source, merman::OperationControl::new()) {
+            match renderer.parse_semantic(source, merman::OperationControl::new()) {
                 Ok(Some(semantic)) if semantic.diagram_type() == family => {}
                 Ok(Some(semantic)) => {
                     misses.push(format!("{family} parsed as {}", semantic.diagram_type()))
