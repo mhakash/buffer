@@ -206,8 +206,19 @@ impl RenderOnce for RichText {
             let len = placeholder.len();
             (placeholder, vec![(0..len, muted)], Vec::new())
         } else {
-            let (highlights, fonts) =
-                highlights(&display, &state.inline.styles, state.marked.clone(), &theme);
+            let (highlights, fonts) = match &state.code_lang {
+                // Code is shown as typed: syntax colors are the only runs (not mid-composition,
+                // which underlines its text instead).
+                Some(lang) if state.marked.is_none() => (
+                    crate::components::syntax::highlight(
+                        lang,
+                        &display,
+                        &theme.highlight_theme.style.syntax,
+                    ),
+                    Vec::new(),
+                ),
+                _ => highlights(&display, &state.inline.styles, state.marked.clone(), &theme),
+            };
             (
                 pads.draw(&display).into(),
                 drawn_runs(&pads, highlights),
@@ -284,6 +295,7 @@ impl RenderOnce for RichText {
             .on_action(window.listener_for(s, RichTextState::redo))
             .on_action(window.listener_for(s, RichTextState::enter))
             .on_action(window.listener_for(s, RichTextState::tab))
+            .on_action(window.listener_for(s, RichTextState::outdent))
             .on_action(window.listener_for(s, RichTextState::character_palette))
             .on_mouse_down(
                 MouseButton::Left,

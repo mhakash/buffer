@@ -13,9 +13,9 @@ use gpui_kit::component::input::{
     Backspace, Copy, Cut, Delete, DeleteToBeginningOfLine, DeleteToEndOfLine, DeleteToNextWordEnd,
     DeleteToPreviousWordStart, Enter, IndentInline, InputEvent, MoveDown, MoveEnd, MoveHome,
     MoveLeft, MoveRight, MoveToEnd, MoveToEndOfLine, MoveToNextWord, MoveToPreviousWord,
-    MoveToStart, MoveToStartOfLine, MoveUp, Paste, Redo, SelectAll, SelectToEnd, SelectToEndOfLine,
-    SelectToNextWordEnd, SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine,
-    ShowCharacterPalette, Undo,
+    MoveToStart, MoveToStartOfLine, MoveUp, OutdentInline, Paste, Redo, SelectAll, SelectToEnd,
+    SelectToEndOfLine, SelectToNextWordEnd, SelectToPreviousWordStart, SelectToStart,
+    SelectToStartOfLine, ShowCharacterPalette, Undo,
 };
 use gpui_kit::{
     App, Bounds, ClipboardItem, Context, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
@@ -51,6 +51,8 @@ pub struct RichTextState {
     pub(super) inline: Inline,
     /// Code: shown as typed, no inline formatting.
     plain: bool,
+    /// Code: the fence's language, for syntax colors (`None`: not code, or plain text).
+    pub(super) code_lang: Option<String>,
     pub(super) placeholder: SharedString,
     /// Display offsets; `reversed` puts the caret at the start.
     pub(super) sel: Range<usize>,
@@ -132,6 +134,7 @@ impl RichTextState {
             source: String::new(),
             inline: Inline::parse(""),
             plain: false,
+            code_lang: None,
             placeholder: SharedString::default(),
             sel: 0..0,
             reversed: false,
@@ -182,6 +185,14 @@ impl RichTextState {
         if self.plain != plain {
             self.plain = plain;
             self.reparse();
+            cx.notify();
+        }
+    }
+
+    /// A code block's language, for syntax colors while it's edited.
+    pub fn set_code_language(&mut self, lang: Option<String>, cx: &mut Context<Self>) {
+        if self.code_lang != lang {
+            self.code_lang = lang;
             cx.notify();
         }
     }
@@ -318,7 +329,11 @@ impl RichTextState {
 
     /// Replace display range `range` (the selection when `None`) with `text`.
     fn replace(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) {
-        let range = range.unwrap_or(self.sel.clone());
+        let mut range = range.unwrap_or(self.sel.clone());
+        // Code: a closing bracket typed on a blank indented line steps back one level.
+        if self.plain && range.is_empty() && matches!(text, "}" | ")" | "]") {
+            range.start -= closer_dedent(&self.source, range.start);
+        }
         let src = if range == self.sel {
             self.selected_range()
         } else {
@@ -334,7 +349,8 @@ impl RichTextState {
             (s, src.start + text.len())
         };
         let mut caret = at;
-        if !text.is_empty() {
+        // Code is kept as typed: `` or [] there aren't empty Markdown spans.
+        if !text.is_empty() && !self.plain {
             (source, caret) = inline::tidy(&source, caret);
         }
         self.source = source;
@@ -1172,14 +1188,50 @@ impl RichTextState {
     pub(super) fn enter(&mut self, action: &Enter, _: &mut Window, cx: &mut Context<Self>) {
         if !action.secondary {
             self.last_edit = None;
-            self.replace(None, "\n", cx);
+            let text = if self.plain {
+                format!("\n{}", code_indent(&self.source, self.sel.start))
+            } else {
+                "\n".into()
+            };
+            self.replace(None, &text, cx);
         }
     }
 
+    /// Code: a selection over several lines indents them all, else four spaces.
     pub(super) fn tab(&mut self, _: &IndentInline, _: &mut Window, cx: &mut Context<Self>) {
-        if self.plain {
-            self.replace(None, "    ", cx);
+        if !self.plain {
+            return;
         }
+        if self.source[self.sel.clone()].contains('\n') {
+            self.shift_lines(true, cx);
+        } else {
+            self.replace(None, CODE_INDENT, cx);
+        }
+    }
+
+    /// Code: un-indent the lines under the caret or selection.
+    pub(super) fn outdent(&mut self, _: &OutdentInline, _: &mut Window, cx: &mut Context<Self>) {
+        if self.plain {
+            self.shift_lines(false, cx);
+        }
+    }
+
+    /// Indent (or un-indent) every line the selection touches, keeping it on the same text.
+    fn shift_lines(&mut self, indent: bool, cx: &mut Context<Self>) {
+        let (source, sel) = shift_lines(&self.source, self.sel.clone(), indent);
+        if source == self.source {
+            return;
+        }
+        self.fresh = false;
+        self.record(false);
+        self.source = source;
+        self.caret_src = None;
+        self.reparse();
+        self.sel = sel;
+        self.reversed = false;
+        self.goal_x = None;
+        cx.emit(InputEvent::Change);
+        cx.notify();
     }
 
     pub(super) fn character_palette(
@@ -1349,5 +1401,116 @@ fn word_char(c: char) -> u8 {
         1
     } else {
         2
+    }
+}
+
+/// One indent level in code blocks.
+const CODE_INDENT: &str = "    ";
+
+/// The indent for a new line after offset `at` in code: the current line's, one level more
+/// after a line that opens a block (`{`, `(`, `[`, `:`).
+fn code_indent(source: &str, at: usize) -> String {
+    let at = at.min(source.len());
+    let line = &source[source[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+    let indent: String = line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    if line.trim_end().ends_with(['{', '(', '[', ':']) {
+        indent + CODE_INDENT
+    } else {
+        indent
+    }
+}
+
+/// How many spaces before `at` a closing bracket typed there takes back: up to one level,
+/// when the line holds only spaces so far.
+fn closer_dedent(source: &str, at: usize) -> usize {
+    let line = &source[source[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+    if !line.is_empty() && line.bytes().all(|b| b == b' ') {
+        line.len().min(CODE_INDENT.len())
+    } else {
+        0
+    }
+}
+
+/// `source` with the lines `sel` touches indented (or un-indented by up to one level), and
+/// the selection moved with its text.
+fn shift_lines(source: &str, sel: Range<usize>, indent: bool) -> (String, Range<usize>) {
+    let first = source[..sel.start].rfind('\n').map_or(0, |i| i + 1);
+    // A selection ending at a line's start doesn't take that line.
+    let end = if sel.end > sel.start && source[..sel.end].ends_with('\n') {
+        sel.end - 1
+    } else {
+        sel.end
+    };
+    let last = source[end..].find('\n').map_or(source.len(), |i| end + i);
+    let mut out = String::new();
+    let mut first_delta = 0isize;
+    for (i, line) in source[first..last].split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let delta = if indent {
+            out.push_str(CODE_INDENT);
+            out.push_str(line);
+            CODE_INDENT.len() as isize
+        } else {
+            let spaces = line
+                .bytes()
+                .take(CODE_INDENT.len())
+                .take_while(|b| *b == b' ')
+                .count();
+            let cut = if spaces == 0 && line.starts_with('\t') {
+                1
+            } else {
+                spaces
+            };
+            out.push_str(&line[cut..]);
+            -(cut as isize)
+        };
+        if i == 0 {
+            first_delta = delta;
+        }
+    }
+    let total = out.len() as isize - (last - first) as isize;
+    let mut text = source.to_string();
+    text.replace_range(first..last, &out);
+    let start = (sel.start as isize + first_delta).max(first as isize) as usize;
+    let end = (sel.end as isize + total).max(start as isize) as usize;
+    (text, start..end)
+}
+
+#[cfg(test)]
+mod code_tests {
+    use super::{closer_dedent, code_indent, shift_lines};
+
+    #[test]
+    fn closers_dedent_blank_lines() {
+        assert_eq!(closer_dedent("a {\n        ", 12), 4);
+        assert_eq!(closer_dedent("a {\n  ", 6), 2);
+        assert_eq!(closer_dedent("a {\n    x", 9), 0);
+    }
+
+    #[test]
+    fn new_lines_keep_indent() {
+        assert_eq!(code_indent("fn a() {", 8), "    ");
+        assert_eq!(code_indent("    let x = 1;", 14), "    ");
+        assert_eq!(code_indent("if x:", 5), "    ");
+        assert_eq!(code_indent("a\n  b", 5), "  ");
+    }
+
+    #[test]
+    fn shifts_selected_lines() {
+        let (t, s) = shift_lines("a\nb\nc", 0..3, true);
+        assert_eq!(t, "    a\n    b\nc");
+        assert_eq!(s, 4..11);
+        let (t, s) = shift_lines(&t, s, false);
+        assert_eq!(t, "a\nb\nc");
+        assert_eq!(s, 0..3);
+        // Caret only: its own line.
+        let (t, s) = shift_lines("x\n      y", 9..9, false);
+        assert_eq!(t, "x\n  y");
+        assert_eq!(s, 5..5);
     }
 }

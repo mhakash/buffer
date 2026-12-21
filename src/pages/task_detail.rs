@@ -22,6 +22,7 @@ use gpui_kit::{
 };
 
 use super::tasks::{due_label, priority_menu, status_color, status_menu};
+use crate::components::markdown_source;
 use crate::{
     components::{DragScroll, Outline, category_tag, file_list, icon_button, property_row},
     editor::{BlockEditor, BlockEditorEvent},
@@ -79,6 +80,8 @@ pub struct TaskDetail {
     /// Title, notes and due date as this panel last loaded or saved them; the store changing
     /// them otherwise (an MCP tool call) reloads the fields.
     known: Option<Known>,
+    /// The pending parse coloring the notes' Markdown source (`markdown_source::highlight`).
+    source_colors: Option<gpui_kit::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -144,6 +147,7 @@ impl TaskDetail {
                     this.store
                         .update(cx, |store, cx| store.set_notes(id, &value, cx));
                     this.remember(cx);
+                    this.source_colors = Some(markdown_source::highlight(input, cx));
                 }
             }),
             cx.subscribe_in(
@@ -181,6 +185,7 @@ impl TaskDetail {
             drag_scroll,
             outline: Outline::default(),
             known: None,
+            source_colors: None,
             _subscriptions: subscriptions,
         }
     }
@@ -213,6 +218,7 @@ impl TaskDetail {
             if self.source_notes {
                 self.notes
                     .update(cx, |n, cx| n.set_value(now.notes.clone(), window, cx));
+                self.source_colors = Some(markdown_source::highlight(&self.notes, cx));
             } else {
                 self.blocks.update(cx, |b, cx| {
                     b.load(&now.notes, TaskStore::task_dir(task.id), cx)
@@ -311,6 +317,7 @@ impl TaskDetail {
             n.set_value(task.notes, window, cx);
             n.focus(window, cx);
         });
+        self.source_colors = Some(markdown_source::highlight(&self.notes, cx));
         cx.notify();
     }
 
@@ -580,17 +587,15 @@ impl TaskDetail {
             }));
 
         let body = if source {
-            div()
-                .px_3()
-                .py_2()
-                .rounded_xl()
-                .bg(theme.secondary)
-                .border_1()
-                .border_color(theme.ring.opacity(0.35))
-                .text_sm()
-                .font_family(theme.mono_font_family.clone())
-                .child(Textarea::new(&self.notes).appearance(false))
-                .into_any_element()
+            markdown_source::card(
+                &self.notes,
+                theme,
+                Textarea::new(&self.notes)
+                    .appearance(false)
+                    .with_size(gpui_kit::component::Size::XSmall)
+                    .text_size(px(13.)),
+            )
+            .into_any_element()
         } else {
             // Same editor as the Notes page.
             self.outline

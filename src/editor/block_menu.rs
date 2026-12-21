@@ -170,7 +170,7 @@ impl BlockEditor {
         self.show_menu(menu, position, window, cx);
     }
 
-    fn show_menu(
+    pub(super) fn show_menu(
         &mut self,
         menu: Entity<PopupMenu>,
         position: Point<Pixels>,

@@ -14,6 +14,7 @@ use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, actions};
 
 pub const EDITING: &str = "BlockEditor";
 pub const SELECTING: &str = "BlockSelection";
+const SOURCE: &str = crate::components::markdown_source::CONTEXT;
 
 actions!(
     block_editor,
@@ -42,6 +43,12 @@ pub fn init(cx: &mut App) {
         bind("secondary-e", InlineCode, EDITING, cx),
         bind("secondary-shift-x", Strikethrough, EDITING, cx),
         bind("secondary-k", Link, EDITING, cx),
+        // The Markdown source editor (`components::markdown_source`) wraps the selection.
+        bind("secondary-b", Bold, SOURCE, cx),
+        bind("secondary-i", Italic, SOURCE, cx),
+        bind("secondary-e", InlineCode, SOURCE, cx),
+        bind("secondary-shift-x", Strikethrough, SOURCE, cx),
+        bind("secondary-k", Link, SOURCE, cx),
         bind("secondary-d", DuplicateBlocks, &both, cx),
         bind("secondary-shift-up", MoveBlocksUp, &both, cx),
         bind("secondary-shift-down", MoveBlocksDown, &both, cx),

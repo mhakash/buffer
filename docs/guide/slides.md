@@ -19,8 +19,8 @@ written for those mostly work.
 | A first slide without a `#` heading | A title slide goes first: the note's title, `subtitle`, `author · date` |
 | Only headings, or a `#` heading with a line or two | Centered, like a title slide |
 
-Everything a note shows works on slides: lists, tables, code, quotes, images, Mermaid diagrams,
-custom blocks. A slide too full for the screen shrinks its text until it fits.
+Everything a note shows works on slides: lists, tables, code (with the same syntax colors, in
+the slide theme's light or dark set), quotes, images, Mermaid diagrams, custom blocks. A slide too full for the screen shrinks its text until it fits.
 
 ### Builds
 
@@ -143,7 +143,7 @@ hidden slides are left out.
 | Speaker notes | — | Notes pages |
 | Navigation | A bookmark per slide | — |
 
-Builds, transitions and code-walkthrough highlights are not exported. Mermaid diagrams export as
+Builds, transitions, code-walkthrough highlights and syntax colors are not exported. Mermaid diagrams export as
 pictures, custom blocks as their source, SVG images not at all. A PowerPoint file shows the
 fonts installed on the machine that opens it, so line breaks can differ slightly from the app.
 

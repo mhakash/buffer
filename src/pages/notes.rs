@@ -26,6 +26,7 @@ use super::{
     task_detail::when,
     tasks::{status_color, status_icon},
 };
+use crate::components::markdown_source;
 use crate::{
     components::{
         DragScroll, Outline, category_tag, confirm::confirm_delete, file_list, icon_button,
@@ -78,6 +79,8 @@ pub struct NotesPage {
     /// How far each note left this session was scrolled, for going back to it.
     scrolled: HashMap<NoteId, Pixels>,
     focus_handle: FocusHandle,
+    /// The pending parse coloring the Markdown source (`markdown_source::highlight`).
+    source_colors: Option<gpui_kit::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -199,6 +202,7 @@ impl NotesPage {
                 if let (InputEvent::Change, Some(id), true) = (event, this.selected, this.source) {
                     let value = input.read(cx).value().to_string();
                     this.save_content(id, &value, cx);
+                    this.source_colors = Some(markdown_source::highlight(input, cx));
                 }
             }),
         ];
@@ -222,6 +226,7 @@ impl NotesPage {
             _references: None,
             pending_jump: None,
             scrolled: HashMap::new(),
+            source_colors: None,
             _subscriptions: subscriptions,
         };
         this.ensure_selection(window, cx);
@@ -473,6 +478,7 @@ impl NotesPage {
             e.set_value(content, window, cx);
             e.focus(window, cx);
         });
+        self.source_colors = Some(markdown_source::highlight(&self.editor, cx));
         cx.notify();
     }
 
@@ -846,18 +852,16 @@ impl NotesPage {
 
     fn render_body(&self, theme: &Theme) -> AnyElement {
         if self.source {
-            // XSmall = the kit's smallest editor padding (4px, no vertical); text size and a
-            // -4px margin put the source where the rendered text was.
-            return div()
-                .ml(px(-4.))
-                .font_family(theme.mono_font_family.clone())
-                .child(
-                    Textarea::new(&self.editor)
-                        .appearance(false)
-                        .with_size(Size::XSmall)
-                        .text_size(px(16.)),
-                )
-                .into_any_element();
+            // Framed like a code block: it's the note as text.
+            return markdown_source::card(
+                &self.editor,
+                theme,
+                Textarea::new(&self.editor)
+                    .appearance(false)
+                    .with_size(Size::XSmall)
+                    .text_size(px(15.)),
+            )
+            .into_any_element();
         }
         self.outline
             .wrap_editor(self.blocks.clone())

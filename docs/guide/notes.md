@@ -4,7 +4,7 @@ Standalone Markdown notes for anything that isn't a task (⌘2; ⌘⇧N creates 
 laid out like Notion. Every note is a one-line row in the sidebar's **Notes** section; the open
 note fills the content area as a document. The title is always editable (Enter jumps to the
 body). The body is a Notion-style [block editor](#block-editor); the Markdown / Rich text button
-switches to editing the raw source (monospace). Esc closes a property field, then the block being edited.
+switches to editing the raw source ([Markdown mode](#markdown-mode)). Esc closes a property field, then the block being edited.
 In the file the title is the first line (`# Title`). A note left empty (no text, tags,
 properties or sub-pages) is discarded when you leave it; the trash button deletes (with
 confirmation).
@@ -86,6 +86,7 @@ the file stays yours.
 | ↑ ↓ ← → at an edge · Tab / ⇧Tab | Move between blocks (a sub-page, diagram or image row is selected, not opened: Enter opens the page, or the diagram/image full-window; hover Edit for a diagram's source) · nest / un-nest list items (markers change with depth: • ◦ ▪, 1. a. i.) |
 | ⌘B ⌘I ⌘E ⌘⇧X ⌘K | Bold, italic, code, strikethrough, link (⌘K on a link edits its title and URL; pasting a URL over selected text links it). Selecting text also shows a toolbar with the same actions. A format applies to the whole selection (removed only if all of it has it already); overlaps merge and spaces stay outside the markers |
 | ⌘Enter in code | Leave the code block |
+| Enter · Tab / ⇧Tab · `}` `)` `]` in code | New line at the same indent (one deeper after `{` `(` `[` `:`) · indent / un-indent the lines under the caret or selection (Tab with no selection inserts four spaces) · on a blank indented line, steps back one level |
 | Esc while editing · ⇧↑/⇧↓ at a block's edge | Select the block (then ↑↓ move, ⇧↑↓ extend, Enter edits, Esc leaves) |
 | Drag inside a block (not being edited) | Select its text as shown, ⌘C copies it; a plain click edits the block |
 | Drag from one block onto another · shift-click · ⌘A twice | Select a run of blocks |
@@ -94,7 +95,21 @@ the file stays yours.
 | ⌘Z / ⌘⇧Z | Undo / redo (typing in the open block first, then block changes) |
 | Drag ⋮⋮ | Move the block (or the whole selection); a line shows where it lands |
 | Click ⋮⋮ or right-click a block | Turn into, copy, duplicate, move up/down, delete |
+| Code (`/code`, or ```` ``` ````) | Syntax colors as you type, the same as when it's shown. The language sits top left: click it (hover shows ▾) for the menu of languages (the fence's info string, ```` ```python ````; anything after the language, like `title=x`, is kept); **Mermaid diagram** turns it into a diagram. **Copy** (top right, on hover) copies the code |
 | Table (`/table`, or any GFM table) | Click a cell to edit it; Tab / ⇧Tab and ←→ at an edge walk cells (Tab past the last adds a row); ↑↓ change rows; Enter goes down (adds a row at the bottom); ⌘Enter leaves. Hover + bars add a row / column; right-click a cell to insert or delete rows and columns. Saved as a padded GFM table, column alignment kept |
+
+## Markdown mode
+
+**Markdown** (top right of a note, or on task notes) edits the note's source as text, in color:
+headings, bold and italic, inline code, links and fenced code in its own language's colors,
+with markers (`#`, `**`, `-`, ```` ``` ````) and comments muted. It sits in a card like a code block; its
+copy button (top right, on hover) copies the whole source.
+
+| Input | Effect |
+|---|---|
+| Enter in a list item, to-do or quote | Next line starts with the same marker (numbers count up, to-dos unchecked); Enter on an empty item ends the list. Not inside code fences |
+| ⌘B ⌘I ⌘E ⌘⇧X | Wrap the selection in `**` `_` `` ` `` `~~` (again to unwrap; spaces stay outside) |
+| ⌘K | `[selection]()` with the caret in the URL; a selected URL becomes `[](url)` |
 
 ## Files
 

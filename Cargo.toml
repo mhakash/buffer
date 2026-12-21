@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.55.0"
+version = "0.56.0"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -10,7 +10,12 @@ publish = false
 # Upgrade deliberately: each kit release moves the pinned GPUI and may break APIs.
 # Enables `runtime_shaders`, so macOS builds need only the Xcode Command Line Tools.
 # Needs Rust 1.100+ (`rust-toolchain.toml`): the pinned GPUI uses `str::trim_prefix`.
-gpui-kit = "=0.12.0"
+gpui-kit = { version = "=0.12.0", features = ["syntect"] }
+# Code highlighting. `syntect` above makes the kit highlight rendered code fences; the code block
+# being edited is highlighted by us (`components/syntax.rs`) with the same crates at the
+# versions and features the kit builds (regex-fancy: pure Rust, no Oniguruma).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 # The kit's date picker uses jiff. Task due dates stay `chrono::NaiveDate`; convert at the picker.

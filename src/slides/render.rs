@@ -14,9 +14,11 @@ use std::{
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, CursorStyle, Div, Entity, InteractiveElement,
     IntoElement, MouseButton, ObjectFit, ParentElement, PathBuilder, Pixels, Point, Styled,
-    StyledImage, WeakEntity, canvas, div, ease_out_quint, img, point, prelude::FluentBuilder, px,
-    relative, rgb,
+    StyledImage, StyledText, WeakEntity, canvas, div, ease_out_quint, img, point,
+    prelude::FluentBuilder, px, relative, rgb,
 };
+
+use gpui_kit::component::highlighter::SyntaxColors;
 
 use super::{
     Block, BlockKind, Code, Gap, Image, Layout, Side, Size, Transition,
@@ -108,6 +110,7 @@ pub fn slide(show: &Show, entity: &WeakEntity<Show>, ix: usize, frame: Frame, cx
         text,
         s,
         available,
+        syntax: crate::components::syntax::colors(colors.dark, cx),
         colors: colors.clone(),
         layout: slide.layout,
         animate: frame.animate && show.dir > 0.,
@@ -401,6 +404,8 @@ struct Ctx {
     s: f32,
     available: f32,
     colors: Colors,
+    /// Code colors for the slide theme's light or dark background.
+    syntax: SyntaxColors,
     layout: Layout,
     animate: bool,
 }
@@ -522,25 +527,45 @@ fn code_block(code: &Code, ctx: &Ctx) -> Div {
         .line_height(relative(1.55))
         .text_left()
         .overflow_hidden()
-        .children(code.lines.iter().enumerate().map(|(i, line)| {
-            let n = i + 1;
-            let on = hl
-                .as_ref()
-                .map(|ranges| ranges.iter().any(|(a, b)| (*a..=*b).contains(&n)));
-            let line = line.replace('\t', "    ");
-            div()
-                .whitespace_nowrap()
-                .px(px(size * 0.35))
-                .mx(px(-size * 0.35))
-                .rounded(px(size * 0.2))
-                .when(on == Some(true), |d| d.bg(accent.opacity(0.16)))
-                .when(on == Some(false), |d| d.opacity(0.4))
-                .child(if line.is_empty() {
-                    " ".to_string()
-                } else {
-                    line
+        .children(
+            {
+                // Highlighted as a whole (block comments, multi-line strings), then cut per line.
+                let lines: Vec<String> =
+                    code.lines.iter().map(|l| l.replace('\t', "    ")).collect();
+                let all = lines.join("\n");
+                let runs = crate::components::syntax::highlight(&code.lang, &all, &ctx.syntax);
+                let mut start = 0;
+                lines.into_iter().map(move |line| {
+                    let end = start + line.len();
+                    let own = runs
+                        .iter()
+                        .filter(|(r, _)| r.start < end && r.end > start)
+                        .map(|(r, h)| (r.start.max(start) - start..r.end.min(end) - start, *h))
+                        .collect::<Vec<_>>();
+                    start = end + 1;
+                    (line, own)
                 })
-        }))
+            }
+            .enumerate()
+            .map(|(i, (line, runs))| {
+                let n = i + 1;
+                let on = hl
+                    .as_ref()
+                    .map(|ranges| ranges.iter().any(|(a, b)| (*a..=*b).contains(&n)));
+                div()
+                    .whitespace_nowrap()
+                    .px(px(size * 0.35))
+                    .mx(px(-size * 0.35))
+                    .rounded(px(size * 0.2))
+                    .when(on == Some(true), |d| d.bg(accent.opacity(0.16)))
+                    .when(on == Some(false), |d| d.opacity(0.4))
+                    .child(if line.is_empty() {
+                        StyledText::new(" ")
+                    } else {
+                        StyledText::new(line).with_highlights(runs)
+                    })
+            }),
+        )
 }
 
 /// The audience's view of the show `width`×`height`: the current slide centered (with its

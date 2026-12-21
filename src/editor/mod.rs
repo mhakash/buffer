@@ -19,6 +19,7 @@
 //! | `selection` | block selection by keyboard and mouse |
 //! | `ops` | structural changes on block ranges |
 //! | `clipboard` | copy / cut / paste |
+//! | `code` | code blocks: highlighted card, language menu, Copy |
 //! | `drag` | drag handle, drop indicator |
 //! | `files` | file links: `/` upload, link, new text file; files dropped from Finder |
 //! | `images` | pasted / dropped images: saved next to the note, laid out in rows, resized by dragging, opened full-window |
@@ -28,6 +29,7 @@
 
 mod block_menu;
 mod clipboard;
+mod code;
 mod drag;
 mod editing;
 mod files;
@@ -73,7 +75,7 @@ use rich::RichTextState;
 use selection::{Press, Selection};
 use slash::kind_label;
 
-pub use keymap::init;
+pub use keymap::{Bold, InlineCode, Italic, Link, Strikethrough, init};
 pub use outline::Heading;
 
 pub enum BlockEditorEvent {
@@ -144,6 +146,9 @@ pub struct BlockEditor {
     scroll: Option<ScrollHandle>,
     /// A key was pressed: scroll the caret (or selected block) into view once laid out.
     reveal: std::cell::Cell<bool>,
+    /// The code block whose Copy just copied (shows "Copied" for a moment).
+    copied: Option<u64>,
+    _copied: Option<gpui_kit::Task<()>>,
     /// Subfolder of `dir` that added files are copied into (`files::set_files`).
     files: Option<String>,
     /// The host has sub-pages: `/page` is offered (notes, not task notes).
@@ -231,6 +236,8 @@ impl BlockEditor {
             compact: false,
             scroll: None,
             reveal: std::cell::Cell::new(false),
+            copied: None,
+            _copied: None,
             files: None,
             pages: false,
             link: None,
@@ -499,10 +506,15 @@ impl BlockEditor {
         };
         let placeholder = placeholder(&block.kind);
         let plain = !block.kind.is_text() && block.kind != Kind::Table;
+        let code_lang = match &block.kind {
+            Kind::Code(lang) if !lang.trim().is_empty() => Some(lang.clone()),
+            _ => None,
+        };
         let dir = self.dir.clone();
         self.input.update(cx, |input, cx| {
             input.set_link_dir(dir);
             input.set_plain(plain, cx);
+            input.set_code_language(code_lang, cx);
             input.set_value(text, window, cx);
             input.set_placeholder(placeholder, window, cx);
             input.set_selected_range(offset..offset, cx);

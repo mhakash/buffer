@@ -274,6 +274,10 @@ impl BlockEditor {
         let compact = self.compact;
         let (size, weight, line_h) = metrics(kind, compact);
         let code_like = !kind.is_text();
+        // Code draws its own card, edited or not; a diagram only while its source is edited.
+        if super::code::is_code(kind) && (self.active == Some(ix) || !kind.is_diagram()) {
+            return self.render_code(ix, size, line_h, theme, cx);
+        }
         let style = || {
             if compact {
                 markdown_style()

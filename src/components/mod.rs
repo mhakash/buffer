@@ -12,8 +12,10 @@ mod file_list;
 pub mod fx;
 pub mod lightbox;
 mod markdown;
+pub mod markdown_source;
 mod outline;
 mod property;
+pub mod syntax;
 
 pub use assets::Assets;
 pub use block_controls::{BlockHost, preview_controls};
