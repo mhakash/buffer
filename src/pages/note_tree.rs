@@ -473,12 +473,25 @@ impl NoteTree {
                                             }),
                                     )
                                     .item(
+                                        PopupMenuItem::new("Export as PDF")
+                                            .icon(IconName::Download)
+                                            .on_click(move |_, window, cx| {
+                                                let action = crate::actions::ExportSlides {
+                                                    id: Some(id),
+                                                    pptx: false,
+                                                    document: true,
+                                                };
+                                                window.dispatch_action(Box::new(action), cx);
+                                            }),
+                                    )
+                                    .item(
                                         PopupMenuItem::new("Export slides as PDF")
                                             .icon(IconName::Download)
                                             .on_click(move |_, window, cx| {
                                                 let action = crate::actions::ExportSlides {
                                                     id: Some(id),
                                                     pptx: false,
+                                                    document: false,
                                                 };
                                                 window.dispatch_action(Box::new(action), cx);
                                             }),
@@ -490,6 +503,7 @@ impl NoteTree {
                                                 let action = crate::actions::ExportSlides {
                                                     id: Some(id),
                                                     pptx: true,
+                                                    document: false,
                                                 };
                                                 window.dispatch_action(Box::new(action), cx);
                                             }),

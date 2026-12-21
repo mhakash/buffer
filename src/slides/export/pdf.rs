@@ -1,5 +1,6 @@
 //! Laid-out slides as a PDF: one page per slide, vector shapes, text in the system fonts
-//! (subset and embedded, so it stays selectable), links clickable, a bookmark per slide.
+//! (subset and embedded, so it stays selectable), links clickable, a bookmark per slide (or, for
+//! a document, per heading, nested by level).
 
 use std::collections::HashMap;
 
@@ -21,15 +22,17 @@ use krilla::{
 
 use super::{
     fonts::Fonts,
-    layout::{Page, Para, Pic, Rgba, Shape, Table, TextBox, bullet_x},
+    layout::{Mark, Page, Para, Pic, Rgba, Shape, Table, TextBox, bullet_x},
 };
 
 /// PDF points per canvas unit: a 1280-wide slide is 960 pt (13.33 in), as PowerPoint's.
 const PT: f32 = 0.75;
 
+/// `slides`: one bookmark per page; else one per heading ([`Page::marks`]).
 pub fn write(
     title: &str,
     pages: &[Page],
+    slides: bool,
     fonts: &mut Fonts,
     pics: &[Pic],
 ) -> anyhow::Result<Vec<u8>> {
@@ -62,6 +65,9 @@ pub fn write(
             ));
         }
         pdf_page.finish();
+        if !slides {
+            continue;
+        }
         let label = page
             .title
             .clone()
@@ -71,9 +77,42 @@ pub fn write(
             XyzDestination::new(n, Point::from_xy(0., 0.)),
         ));
     }
+    if !slides {
+        let marks: Vec<(usize, &Mark)> = pages
+            .iter()
+            .enumerate()
+            .flat_map(|(n, p)| p.marks.iter().map(move |m| (n, m)))
+            .collect();
+        for node in headings(&marks) {
+            outline.push_child(node);
+        }
+    }
     doc.set_outline(outline);
     doc.finish()
         .map_err(|e| anyhow::anyhow!("couldn't write the PDF: {e:?}"))
+}
+
+/// Bookmarks for headings in order, each holding the deeper ones after it.
+fn headings(marks: &[(usize, &Mark)]) -> Vec<OutlineNode> {
+    let mut nodes = Vec::new();
+    let mut i = 0;
+    while i < marks.len() {
+        let (page, mark) = marks[i];
+        let end = marks[i + 1..]
+            .iter()
+            .position(|(_, m)| m.level <= mark.level)
+            .map_or(marks.len(), |p| i + 1 + p);
+        let mut node = OutlineNode::new(
+            mark.title.clone(),
+            XyzDestination::new(page, Point::from_xy(0., mark.y * PT)),
+        );
+        for child in headings(&marks[i + 1..end]) {
+            node.push_child(child);
+        }
+        nodes.push(node);
+        i = end;
+    }
+    nodes
 }
 
 #[derive(Default)]

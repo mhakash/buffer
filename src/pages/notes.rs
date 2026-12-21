@@ -668,20 +668,25 @@ impl NotesPage {
                         "note-export",
                         IconName::Download,
                         theme.muted_foreground,
-                        "Export slides",
+                        "Export",
                     )
                     .dropdown_menu(move |menu, _, _| {
-                        let export = |label: &'static str, pptx: bool| {
+                        let export = |label: &'static str, pptx: bool, document: bool| {
                             PopupMenuItem::new(label).icon(IconName::Download).on_click(
                                 move |_, window, cx| {
-                                    let action =
-                                        crate::actions::ExportSlides { id: Some(id), pptx };
+                                    let action = crate::actions::ExportSlides {
+                                        id: Some(id),
+                                        pptx,
+                                        document,
+                                    };
                                     window.dispatch_action(Box::new(action), cx);
                                 },
                             )
                         };
-                        menu.item(export("Export slides as PDF", false))
-                            .item(export("Export slides as PowerPoint", true))
+                        menu.item(export("Export as PDF", false, true))
+                            .separator()
+                            .item(export("Export slides as PDF", false, false))
+                            .item(export("Export slides as PowerPoint", true, false))
                     }),
                 )
                 .child(

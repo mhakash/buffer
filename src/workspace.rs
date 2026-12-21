@@ -672,7 +672,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Exports note `id`'s slides (or the open note's, on the Notes page) as a file.
+    /// Exports note `id` (or the open note, on the Notes page) as a PDF document or its slides
+    /// as a file.
     fn export_slides(
         &mut self,
         action: &ExportSlides,
@@ -691,10 +692,10 @@ impl Workspace {
         if !store.read(cx).exists(id) {
             return;
         }
-        let format = if action.pptx {
-            crate::slides::export::Format::Pptx
-        } else {
-            crate::slides::export::Format::Pdf
+        let format = match (action.document, action.pptx) {
+            (true, _) => crate::slides::export::Format::Document,
+            (false, true) => crate::slides::export::Format::Pptx,
+            (false, false) => crate::slides::export::Format::Pdf,
         };
         crate::slides::export::export(id, &store, format, window, cx);
     }

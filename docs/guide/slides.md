@@ -132,8 +132,10 @@ presenter view. Keys typed in it drive the show too; F there makes it full scree
 ## Export
 
 **File → Export Slides as PDF…** / **as PowerPoint…**, the export button (download icon) in an open
-note's header, or the same items in a note's **⋯** menu in the sidebar (the note needn't be open). Each slide is exported fully built, in its own theme;
-hidden slides are left out.
+note's header, or the same items in a note's **⋯** menu in the sidebar (the note needn't be
+open). Each slide is exported fully built, in its own theme; hidden slides are left out. (The
+same menus' **Export as PDF** prints the note as a document instead:
+[Notes → Export as PDF](notes.md#export-as-pdf).)
 
 | | PDF | PowerPoint (.pptx) |
 |---|---|---|

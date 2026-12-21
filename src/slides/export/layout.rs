@@ -3,6 +3,8 @@
 //! draws, with the same paddings, layouts and shrink-to-fit. The PDF writer draws them; the PPTX
 //! writer turns each into an editable shape.
 
+pub mod document;
+
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::fonts::{FontSpec, Fonts};
@@ -208,6 +210,16 @@ pub struct Page {
     pub notes: String,
     /// The slide's first heading (PDF bookmarks, PPTX slide names).
     pub title: Option<String>,
+    /// Headings on a document page (PDF bookmarks in their place); empty for slides.
+    pub marks: Vec<Mark>,
+}
+
+/// A heading's place on a page, for the PDF outline.
+#[derive(Clone, Debug)]
+pub struct Mark {
+    pub level: u8,
+    pub title: String,
+    pub y: f32,
 }
 
 /// Where the pictures a deck uses come from: `src` → index into the loaded pictures.
@@ -289,6 +301,7 @@ fn page(
         shapes: all,
         notes: plain(&slide.notes),
         title: slide.heading().map(|h| plain(h)).filter(|h| !h.is_empty()),
+        marks: Vec::new(),
     }
 }
 

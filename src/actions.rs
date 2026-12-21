@@ -48,12 +48,13 @@ pub struct Present {
 }
 
 /// Export a note's slides as a file: `id`, or the open note (Notes page); PowerPoint with
-/// `pptx`, else PDF.
+/// `pptx`, else PDF. `document`: the note itself as a PDF, not as slides (`pptx` ignored).
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, Action)]
 #[action(namespace = buffer, no_json)]
 pub struct ExportSlides {
     pub id: Option<u64>,
     pub pptx: bool,
+    pub document: bool,
 }
 
 /// "Show in Finder", as this OS names its file manager.
@@ -155,12 +156,19 @@ pub fn init(cx: &mut App) {
             MenuItem::action("Duplicate Tab", DuplicateTab),
             MenuItem::action("Copy Link", CopyLink),
             MenuItem::separator(),
+            MenuItem::action(
+                "Export Note as PDF…",
+                ExportSlides {
+                    document: true,
+                    ..ExportSlides::default()
+                },
+            ),
             MenuItem::action("Export Slides as PDF…", ExportSlides::default()),
             MenuItem::action(
                 "Export Slides as PowerPoint…",
                 ExportSlides {
-                    id: None,
                     pptx: true,
+                    ..ExportSlides::default()
                 },
             ),
             MenuItem::separator(),

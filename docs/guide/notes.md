@@ -25,13 +25,24 @@ a chevron (click to expand).
 | New top-level note | **+** on the Notes header (hover), ⌘⇧N |
 | Reorder or nest | Drag a row: top or bottom of a row = before / after it (a line shows where), middle = inside it (the row lights up; a closed one opens if you hold); below the rows or onto **Notes** = top level. The page blocks move with it |
 | Move into another page | Cut the page block and paste it into the other page |
-| Row menu | **⋯** (hover): Add sub-page, Move to top level, Delete (deletes its sub-pages too, with confirmation) |
+| Row menu | **⋯** (hover): Open in new tab, Copy link, Present, Export as PDF, export slides, Add sub-page, Move to top level, Delete (deletes its sub-pages too, with confirmation) |
 
 Deleting a page block deletes the page and its sub-pages, like Notion: they leave the sidebar at
 once. ⌘Z (or pasting the block back) restores them until Buffer quits; they're removed for good
 the next time it starts. The **⋯** menu and the trash button delete with a confirmation instead.
 
 | Search | **Search** in the sidebar or ⌘P searches notes and tasks together ([Search](shortcuts.md#search)) |
+
+## Export as PDF
+
+**Export as PDF** prints the note as a document: from the export button (download icon) in the
+note's header, the sidebar row's **⋯** menu, or **File → Export Note as PDF…**. A4 pages, dark
+text on white in the app's fonts whatever its theme, the title on top, page numbers, clickable
+web links, text selectable, and a bookmark per heading (nested by level). A heading stays with
+what follows it; long paragraphs, code and tables continue on the next page (tables repeat
+their header row). Images and Mermaid diagrams are included; custom blocks show their source,
+properties and syntax colors are left out. To export the note as slides instead, see
+[Slides → Export](slides.md#export).
 
 ## Mentions
 

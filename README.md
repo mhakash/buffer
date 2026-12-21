@@ -63,6 +63,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Files live in the content: upload, link or create text files, or drop them from Finder
 - Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
 - `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page
+- Export a note as a PDF document: A4 pages, selectable text, clickable links, a bookmark per heading
 - One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks
 - Present any note as slides (⌘⌥P): `---` or headings split slides; builds, columns, code walkthroughs, layouts and background images; presenter view with notes, next slide and timer; audience window for a second display or a call; laser and pen; 9 themes; export to PDF or PowerPoint
 

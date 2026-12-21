@@ -1,4 +1,4 @@
-//! Exporting a note's slides as PDF or PowerPoint. What needs the app (the deck, its colors,
+//! Exporting a note's slides as PDF or PowerPoint, or the note itself as a PDF document. What needs the app (the deck, its colors,
 //! where its pictures are, Mermaid diagrams drawn) is gathered on the main thread into a
 //! [`Job`]; loading pictures, laying out and writing run in the background.
 
@@ -10,7 +10,10 @@ mod zip;
 
 use std::{collections::HashMap, path::PathBuf};
 
-use gpui_kit::{App, Entity, Hsla, Window, component::WindowExt};
+use gpui_kit::{
+    App, Entity, Hsla, Window,
+    component::{ActiveTheme, WindowExt},
+};
 
 use self::layout::{Look, Pic, Pictures, Rgba};
 use super::{
@@ -25,14 +28,18 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
+    /// The slides.
     Pdf,
+    /// The slides.
     Pptx,
+    /// The note as a document (A4 pages), not as slides.
+    Document,
 }
 
 impl Format {
     fn extension(self) -> &'static str {
         match self {
-            Format::Pdf => "pdf",
+            Format::Pdf | Format::Document => "pdf",
             Format::Pptx => "pptx",
         }
     }
@@ -43,6 +50,9 @@ pub struct Job {
     title: String,
     deck: Deck,
     looks: Vec<Look>,
+    /// The note's Markdown after its title, and the look it's printed in, for a document.
+    body: String,
+    paper: Look,
     images: Vec<(String, Download)>,
     diagrams: Vec<(String, Vec<u8>)>,
 }
@@ -55,21 +65,18 @@ impl Job {
         let looks = (0..deck.slides.len())
             .map(|ix| look(&slide_colors(&deck, ix, theme, cx)))
             .collect();
-        let mut srcs = Vec::new();
-        let mut diagrams = Vec::new();
+        let body = crate::notes::split(&text).content.to_string();
+        // Pictures and diagrams of both the slides and the document.
+        let (mut srcs, mut sources) = layout::sources(&body);
         for slide in deck.slides.iter().filter(|s| !s.hidden) {
             srcs.extend(slide.image.as_ref().map(|i| i.src.clone()));
             for block in slide.blocks() {
                 match &block.kind {
                     BlockKind::Image(image) => srcs.push(image.src.clone()),
                     BlockKind::Markdown { text, .. } => {
-                        let (images, sources) = layout::sources(text);
+                        let (images, diagrams) = layout::sources(text);
                         srcs.extend(images);
-                        for source in sources {
-                            if let Some(png) = diagram_png(&source, cx) {
-                                diagrams.push((source, png));
-                            }
-                        }
+                        sources.extend(diagrams);
                     }
                     BlockKind::Code(_) => {}
                 }
@@ -77,6 +84,12 @@ impl Job {
         }
         srcs.sort();
         srcs.dedup();
+        sources.sort();
+        sources.dedup();
+        let diagrams = sources
+            .into_iter()
+            .filter_map(|source| diagram_png(&source, cx).map(|png| (source, png)))
+            .collect();
         let dir = NoteStore::dir();
         let images = srcs
             .into_iter()
@@ -89,6 +102,8 @@ impl Job {
             title: title_of(&text),
             deck,
             looks,
+            body,
+            paper: paper(cx),
             images,
             diagrams,
         }
@@ -102,20 +117,29 @@ impl Job {
             .map(|c| if "/\\:*?\"<>|".contains(c) { '-' } else { c })
             .collect();
         let stem = stem.trim();
-        let stem = if stem.is_empty() { "Slides" } else { stem };
+        let stem = match (stem.is_empty(), format) {
+            (false, _) => stem,
+            (true, Format::Document) => "Note",
+            (true, _) => "Slides",
+        };
         format!("{stem}.{}", format.extension())
     }
 
     /// The file's bytes (slow: loads fonts and pictures).
     pub fn run(self, format: Format) -> anyhow::Result<Vec<u8>> {
-        let (title, pages, mut fonts, pics) = self.lay_out()?;
+        let document = format == Format::Document;
+        let (title, pages, mut fonts, pics) = self.lay_out(document)?;
         match format {
-            Format::Pdf => pdf::write(&title, &pages, &mut fonts, &pics),
+            Format::Pdf => pdf::write(&title, &pages, true, &mut fonts, &pics),
+            Format::Document => pdf::write(&title, &pages, false, &mut fonts, &pics),
             Format::Pptx => pptx::write(&title, &pages, &mut fonts, &pics),
         }
     }
 
-    fn lay_out(self) -> anyhow::Result<(String, Vec<layout::Page>, fonts::Fonts, Vec<Pic>)> {
+    fn lay_out(
+        self,
+        document: bool,
+    ) -> anyhow::Result<(String, Vec<layout::Page>, fonts::Fonts, Vec<Pic>)> {
         let mut loaded = Loaded::default();
         for (src, download) in &self.images {
             // A picture that can't be read is left out, as on screen.
@@ -131,8 +155,12 @@ impl Job {
             }
         }
         let mut fonts = fonts::Fonts::system();
-        let pages = layout::pages(&self.deck, &self.looks, &mut fonts, &loaded);
-        anyhow::ensure!(!pages.is_empty(), "the note has no slides to export");
+        let pages = if document {
+            layout::document::pages(&self.title, &self.body, &self.paper, &mut fonts, &loaded)
+        } else {
+            layout::pages(&self.deck, &self.looks, &mut fonts, &loaded)
+        };
+        anyhow::ensure!(!pages.is_empty(), "the note has nothing to export");
         Ok((self.title, pages, fonts, loaded.pics))
     }
 }
@@ -212,6 +240,22 @@ fn look(colors: &Colors) -> Look {
     }
 }
 
+/// Print colors (dark on white) in the app's fonts, whatever the app's theme.
+fn paper(cx: &App) -> Look {
+    let theme = cx.theme();
+    let gray = |v: u8| Rgba([v, v, v, 255]);
+    Look {
+        bg: gray(255),
+        fg: Rgba([0x1f, 0x23, 0x28, 255]),
+        muted: Rgba([0x59, 0x63, 0x6e, 255]),
+        accent: Rgba([0x09, 0x69, 0xda, 255]),
+        surface: Rgba([0xf3, 0xf4, 0xf6, 255]),
+        border: Rgba([0xd1, 0xd9, 0xe0, 255]),
+        font: theme.font_family.to_string(),
+        mono: theme.mono_font_family.to_string(),
+    }
+}
+
 /// Asks where to save note `note`'s slides as `format`, then writes them, saying when done.
 pub fn export(
     note: NoteId,
@@ -247,6 +291,9 @@ pub fn export(
                 .unwrap_or_default();
             let message = match written {
                 Ok(()) => format!("Exported {name}"),
+                Err(err) if format == Format::Document => {
+                    format!("Couldn't export the note: {err:#}")
+                }
                 Err(err) => format!("Couldn't export the slides: {err:#}"),
             };
             let _ = cx.update(|window, cx| window.push_notification(message, cx));
@@ -293,6 +340,16 @@ mod tests {
         }
         Job {
             title: title.into(),
+            body: md.into(),
+            paper: Look {
+                bg: Rgba([255, 255, 255, 255]),
+                fg: Rgba([0x1f, 0x23, 0x28, 255]),
+                muted: Rgba([0x59, 0x63, 0x6e, 255]),
+                accent: Rgba([0x09, 0x69, 0xda, 255]),
+                surface: Rgba([0xf3, 0xf4, 0xf6, 255]),
+                border: Rgba([0xd1, 0xd9, 0xe0, 255]),
+                ..night()
+            },
             deck,
             looks,
             images,
@@ -301,6 +358,12 @@ mod tests {
     }
 
     const DECK: &str = "## Agenda\n\n+ One **bold** item\n+ A [link](https://example.com) and `code`\n\nNote: say hi & wave\n\n---\n\n## Table\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n\n```rust\nfn main() {}\n```\n";
+
+    #[test]
+    fn writes_document_pdf() {
+        let pdf = job("Doc", DECK).run(Format::Document).unwrap();
+        assert!(pdf.starts_with(b"%PDF") && pdf.len() > 2000);
+    }
 
     #[test]
     fn writes_pdf() {
@@ -365,14 +428,19 @@ mod tests {
         let md = std::fs::read_to_string(std::env::var("BUFFER_SLIDES_SAMPLE").unwrap()).unwrap();
         let out = PathBuf::from(std::env::var("BUFFER_SLIDES_OUT").unwrap());
         let parts = crate::notes::split(&md);
-        for format in [Format::Pdf, Format::Pptx] {
+        for format in [Format::Pdf, Format::Pptx, Format::Document] {
             let mut j = job(&title_of(&md), parts.content);
             j.title = title_of(&md);
             let bytes = j.run(format).unwrap();
-            std::fs::write(out.join(format!("sample.{}", format.extension())), bytes).unwrap();
+            let name = match format {
+                Format::Document => "document.pdf".to_string(),
+                _ => format!("sample.{}", format.extension()),
+            };
+            std::fs::write(out.join(name), bytes).unwrap();
         }
         // One PowerPoint file per slide: Quick Look previews only a file's first slide.
-        let (title, pages, mut fonts, pics) = job(&title_of(&md), parts.content).lay_out().unwrap();
+        let (title, pages, mut fonts, pics) =
+            job(&title_of(&md), parts.content).lay_out(false).unwrap();
         for (n, page) in pages.into_iter().enumerate() {
             let bytes = pptx::write(&title, &[page], &mut fonts, &pics).unwrap();
             std::fs::write(out.join(format!("slide-{:02}.pptx", n + 1)), bytes).unwrap();
