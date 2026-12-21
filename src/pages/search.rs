@@ -103,6 +103,13 @@ impl SearchPanel {
         self.run(cx);
     }
 
+    /// Searches for `query` (a `buffer://search` link).
+    pub fn set_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |i, cx| i.set_value(query.to_string(), window, cx));
+        self.run(cx);
+    }
+
     fn query(&self, cx: &Context<Self>) -> String {
         self.input.read(cx).value().trim().to_string()
     }

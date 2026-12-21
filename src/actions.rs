@@ -28,6 +28,7 @@ actions!(
         CloseTab,
         NextTab,
         PreviousTab,
+        CopyLink,
     ]
 );
 
@@ -105,6 +106,7 @@ pub fn init(cx: &mut App) {
         bind("secondary-4", ShowFocus, cx),
         bind("secondary-\\", ToggleSidebar, cx),
         bind("secondary-p", Search, cx),
+        bind("secondary-l", CopyLink, cx),
         bind("secondary-shift-n", NewNote, cx),
         bind("secondary-shift-f", ToggleTimer, cx),
         bind("secondary-,", ShowSettings, cx),
@@ -134,6 +136,7 @@ pub fn init(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("New Tab", NewTab),
             MenuItem::action("Duplicate Tab", DuplicateTab),
+            MenuItem::action("Copy Link", CopyLink),
             MenuItem::action("Close Tab", CloseTab),
             MenuItem::action("Close Window", CloseWindow),
         ]),

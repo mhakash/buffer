@@ -55,6 +55,11 @@ copies = two Dock icons). Re-run it after any code change. The Dock pin and your
 updates; pin once with right-click on the Dock icon → Options → Keep in Dock. The rename from
 Workdesk is the exception: the old app is removed, so pin Buffer once.
 
+Both installers register the `buffer://` scheme ([Links](guide/links.md)): on macOS through
+`CFBundleURLTypes` in the bundle's Info.plist (Launch Services picks it up on `lsregister`); on
+Windows under `HKCU\Software\Classes\buffer`. A plain `cargo run` binary isn't registered: test
+links against it with `BUFFER_DATA_DIR=… ./target/debug/buffer open 'buffer://…'`.
+
 Bump `version` in `Cargo.toml` with each change (rule in [AGENTS.md](../AGENTS.md)); it shows
 at the bottom of the Settings nav and in the app's Info.plist.
 

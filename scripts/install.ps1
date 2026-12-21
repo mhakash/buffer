@@ -44,6 +44,15 @@ $shortcut.IconLocation = "$exe,0"
 $shortcut.Description = 'Tasks, notes and focus'
 $shortcut.Save()
 
+# buffer:// links: Windows runs `buffer.exe open <link>`, which hands it to the running app.
+$proto = 'HKCU:\Software\Classes\buffer'
+New-Item -Force "$proto\shell\open\command" | Out-Null
+Set-ItemProperty $proto '(Default)' 'URL:Buffer link'
+Set-ItemProperty $proto 'URL Protocol' ''
+New-Item -Force "$proto\DefaultIcon" | Out-Null
+Set-ItemProperty "$proto\DefaultIcon" '(Default)' "`"$exe`",0"
+Set-ItemProperty "$proto\shell\open\command" '(Default)' "`"$exe`" open `"%1`""
+
 Write-Output "installed $exe (v$version)"
 Write-Output "Start menu: $lnk"
 if (-not $NoLaunch) { Start-Process $exe -WorkingDirectory $dest }

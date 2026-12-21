@@ -148,6 +148,8 @@ pub struct BlockEditor {
     files: Option<String>,
     /// The host has sub-pages: `/page` is offered (notes, not task notes).
     pages: bool,
+    /// Link to the page shown: a heading's menu copies it with the heading's section.
+    link: Option<crate::deeplink::Link>,
     /// Image being resized by its edge handle.
     resize: Option<images::Resize>,
     /// Where each image was drawn last frame, by `images::key`.
@@ -231,6 +233,7 @@ impl BlockEditor {
             reveal: std::cell::Cell::new(false),
             files: None,
             pages: false,
+            link: None,
             resize: None,
             image_bounds: Rc::default(),
             dragging_image: None,
@@ -315,6 +318,11 @@ impl BlockEditor {
 
     pub fn set_pages(&mut self, pages: bool) {
         self.pages = pages;
+    }
+
+    /// The page's link, for "Copy link to section" on headings (notes).
+    pub fn set_link(&mut self, link: Option<crate::deeplink::Link>) {
+        self.link = link;
     }
 
     /// Notes `@` offers to mention.

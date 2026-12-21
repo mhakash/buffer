@@ -20,11 +20,12 @@ use gpui_kit::{
 
 use crate::{
     actions::{
-        CloseTab, CloseWindow, DuplicateTab, GoBack, GoForward, NewNote, NewTab, NewTask,
+        CloseTab, CloseWindow, CopyLink, DuplicateTab, GoBack, GoForward, NewNote, NewTab, NewTask,
         NewWorkspace, NextTab, OpenNote, PreviousTab, Search, ShowBlocks, ShowFocus, ShowNotes,
         ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{fx, icon_button, lightbox},
+    deeplink::{Link, Route},
     focus::FocusTimer,
     history::{History, Place},
     notes::{IndexChanged, NoteId, NoteStore},
@@ -260,14 +261,7 @@ impl Workspace {
             cx.on_release(|this, cx| this.save_session(cx)),
         ];
         let registry = cx.observe_global_in::<workspaces::Registry>(window, |this, window, cx| {
-            let root = workspaces::get(cx).active().root();
-            if root != this.root {
-                // Keep where the old workspace was before its pages go.
-                this.save_session(cx);
-                this.root = root;
-                this.workspace_id = workspaces::get(cx).active().id;
-                this.reload(window, cx);
-            }
+            this.follow_registry(window, cx)
         });
 
         Self {
@@ -318,6 +312,18 @@ impl Workspace {
         self.history = History::default();
         self.tabs = vec![tabs::Tab::new(Place::page(self.active))];
         self.active_tab = 0;
+    }
+
+    /// Loads the active workspace if it isn't the one shown.
+    fn follow_registry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let root = workspaces::get(cx).active().root();
+        if root != self.root {
+            // Keep where the old workspace was before its pages go.
+            self.save_session(cx);
+            self.root = root;
+            self.workspace_id = workspaces::get(cx).active().id;
+            self.reload(window, cx);
+        }
     }
 
     /// The active workspace changed: drop every store and page and load them from the new root.
@@ -474,6 +480,67 @@ impl Workspace {
             })
             .ok();
         });
+    }
+
+    /// Follows a `buffer://` link (switching workspace first). `false`, changing nothing, when
+    /// it names a workspace, note, task or block that doesn't exist.
+    pub fn open_link(&mut self, link: Link, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(id) = link.workspace
+            && id != self.workspace_id
+        {
+            if !workspaces::get(cx).entries().iter().any(|w| w.id == id) {
+                return false;
+            }
+            // Check the route against the target workspace only once it's loaded.
+            workspaces::switch(id, cx);
+            self.follow_registry(window, cx);
+        }
+        let valid = match &link.route {
+            Route::Note { id, .. } => self.notes.read(cx).store().read(cx).exists(*id),
+            Route::Task(id) => self.store.read(cx).task(*id).is_some(),
+            Route::Block(name) => crate::blocks::find(name, cx).is_some(),
+            Route::Page(_) | Route::Settings(_) | Route::Search(_) => true,
+        };
+        if !valid {
+            return false;
+        }
+        match link.route {
+            Route::Page(page) => self.navigate(page, window, cx),
+            Route::Note { id, section } => {
+                self.navigate(Page::Notes, window, cx);
+                self.notes
+                    .update(cx, |n, cx| n.open_at(id, section, window, cx));
+            }
+            Route::Task(id) => self.open_task(id, window, cx),
+            Route::Block(name) => {
+                self.navigate(Page::Blocks, window, cx);
+                self.blocks.update(cx, |b, cx| b.restore(&name, window, cx));
+                self.track(cx);
+            }
+            Route::Settings(section) => self.open_settings(section, window, cx),
+            Route::Search(query) => {
+                self.open_search(window, cx);
+                self.search
+                    .update(cx, |s, cx| s.set_query(&query, window, cx));
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    /// A link to what the window shows now (⌘L): Settings or search if open, else the open
+    /// note, task or block type, else the page.
+    fn link_here(&self, cx: &gpui_kit::App) -> Link {
+        let route = if self.settings_open {
+            Route::Settings(Some(self.settings.read(cx).section()))
+        } else if self.active == Page::Blocks
+            && let Some(name) = self.blocks.read(cx).selected()
+        {
+            Route::Block(name)
+        } else {
+            Link::of_place(self.place(cx))
+        };
+        Link::here(route, cx)
     }
 
     /// The stores pages edit, for MCP tool calls.
@@ -1139,6 +1206,9 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &ShowBlocks, window, cx| {
                 this.navigate(Page::Blocks, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CopyLink, window, cx| {
+                crate::deeplink::copy(&this.link_here(cx), window, cx)
             }))
             .on_action(cx.listener(|this, action: &OpenNote, window, cx| {
                 if this.notes.read(cx).store().read(cx).exists(action.id) {

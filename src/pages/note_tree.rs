@@ -24,6 +24,7 @@ use gpui_kit::{
 use super::notes::{NoteSelected, NotesPage, delete_message};
 use crate::{
     components::{confirm::confirm_delete, icon_button},
+    deeplink::{Link, Route, copy},
     notes::{IndexChanged, NoteId, NoteStore, Placement},
 };
 
@@ -452,6 +453,14 @@ impl NoteTree {
                                                 tree_tab
                                                     .update(cx, |t, cx| t.open_in_new_tab(id, cx))
                                                     .ok();
+                                            }),
+                                    )
+                                    .item(
+                                        PopupMenuItem::new("Copy link")
+                                            .icon(IconName::Link)
+                                            .on_click(move |_, window, cx| {
+                                                let route = Route::Note { id, section: None };
+                                                copy(&Link::here(route, cx), window, cx);
                                             }),
                                     )
                                     .item(

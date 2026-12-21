@@ -15,6 +15,7 @@ use crate::{
         self,
         model::{BlockType, Config, Param, valid_name},
     },
+    deeplink::{Link, Route},
     files,
     notes::{self, NoteId, NoteStore, Placement},
     tasks::{Category, Id, Priority, Status, Task, TaskStore, category_key},
@@ -53,6 +54,7 @@ pub const TOOLS: &[&str] = &[
     "create_workspace",
     "rename_workspace",
     "show",
+    "open_link",
 ];
 
 /// Largest file `read_file` returns.
@@ -106,6 +108,7 @@ fn run(tool: &str, args: &Args, cx: &mut App) -> Result<Value> {
         "create_workspace" => create_workspace(args, cx),
         "rename_workspace" => rename_workspace(args, cx),
         "show" => show(args, cx),
+        "open_link" => open_link(args, cx),
         _ => bail!("unknown tool {tool:?} (is the Buffer app older than this bridge?)"),
     }
 }
@@ -219,7 +222,7 @@ struct Stores {
 }
 
 /// The window's workspace view; reopens the window if it was closed (the app keeps running).
-fn target(
+pub(crate) fn target(
     cx: &mut App,
 ) -> Result<(
     Entity<crate::workspace::Workspace>,
@@ -384,7 +387,9 @@ fn list_tasks(args: &Args, cx: &mut App) -> Result<Value> {
 fn get_task(args: &Args, cx: &mut App) -> Result<Value> {
     let s = stores(cx)?;
     let task = find_task(&s.tasks, args.id("id")?, cx)?;
-    Ok(task_detail_json(&task, s.tasks.read(cx).categories()))
+    let mut out = task_detail_json(&task, s.tasks.read(cx).categories());
+    out["link"] = link(Route::Task(task.id), cx);
+    Ok(out)
 }
 
 fn create_task(args: &Args, cx: &mut App) -> Result<Value> {
@@ -678,7 +683,13 @@ fn get_note(args: &Args, cx: &mut App) -> Result<Value> {
         "files": files_json(content, &NoteStore::dir()),
         "created_at": note.created_at,
         "updated_at": note.updated_at,
+        "link": link(Route::Note { id, section: None }, cx),
     }))
+}
+
+/// A `buffer://` link to `route` in the active workspace.
+fn link(route: Route, cx: &App) -> Value {
+    Value::String(Link::here(route, cx).url())
 }
 
 fn note_summary(s: &Stores, id: NoteId, cx: &App) -> Value {
@@ -1162,6 +1173,12 @@ fn show(args: &Args, cx: &mut App) -> Result<Value> {
         .map_err(|_| anyhow!("Buffer's window is gone"))?;
     cx.activate(true);
     Ok(json!({ "shown": true }))
+}
+
+fn open_link(args: &Args, cx: &mut App) -> Result<Value> {
+    let url = args.str("url")?;
+    let opened = crate::deeplink::open(url, cx)?;
+    Ok(json!({ "opened": opened }))
 }
 
 #[cfg(test)]

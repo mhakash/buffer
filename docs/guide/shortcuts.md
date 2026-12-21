@@ -10,6 +10,7 @@
 | ⌘T / ⌘⇧D / ⌘W | New tab (opens on Tasks) / duplicate the tab / close the tab (closes the window on the last tab). Also the title bar's **+**, a tab's ✕ or middle-click, and its right-click menu (**Duplicate tab**, **Close tab**, **Close other tabs**) |
 | ⌃Tab / ⌃⇧Tab, ⌘⇧] / ⌘⇧[ | Next / previous tab. Click a tab to switch |
 | ⌘-click a note in the sidebar | Open it in a new tab (also its **⋯** menu → **Open in new tab**) |
+| ⌘L | Copy a `buffer://` link to what the window shows ([Links](links.md)) |
 | ⌘P | Search notes and tasks ([Search](#search)); also **Search** at the top of the sidebar |
 | ⌘\ | Hide/show the sidebar (also the button left of the title bar; drag its right edge to resize, width is remembered) |
 | ⌘⇧F | Start/pause focus timer |

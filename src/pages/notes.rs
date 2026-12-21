@@ -31,6 +31,7 @@ use crate::{
         DragScroll, Outline, category_tag, confirm::confirm_delete, file_list, icon_button,
         property_row,
     },
+    deeplink::{Link, Route},
     editor::{BlockEditor, BlockEditorEvent},
     notes::{
         Note, NoteId, NoteStore,
@@ -438,9 +439,11 @@ impl NotesPage {
         self.title
             .update(cx, |t, cx| t.set_value(title, window, cx));
         self.remember(cx);
+        let link = Link::here(Route::Note { id, section: None }, cx);
         self.blocks.update(cx, |b, cx| {
             b.load(&content, NoteStore::dir(), cx);
             b.set_files(Some(NoteStore::files_subdir(id)));
+            b.set_link(Some(link));
         });
         cx.notify();
     }

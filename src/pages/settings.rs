@@ -47,6 +47,24 @@ impl Section {
     /// Sections of the active workspace, under its name.
     const WORKSPACE: [Section; 2] = [Section::General, Section::Categories];
 
+    /// Its name in a link (`buffer://settings/<key>`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Section::Preferences => "preferences",
+            Section::Workspaces => "workspaces",
+            Section::Secrets => "secrets",
+            Section::General => "general",
+            Section::Categories => "categories",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::APP
+            .into_iter()
+            .chain(Self::WORKSPACE)
+            .find(|s| s.key().eq_ignore_ascii_case(key))
+    }
+
     fn label(self) -> &'static str {
         match self {
             Section::Preferences => "Preferences",

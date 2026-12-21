@@ -36,7 +36,8 @@ use serde_json::Value;
 
 use crate::{storage, workspace::Workspace};
 
-pub use bridge::run as run_bridge;
+pub use bridge::{run as run_bridge, send};
+pub(crate) use handlers::target;
 
 /// Longest path a Unix socket address takes on macOS (`sun_path`), with its terminator (Windows
 /// allows 107).

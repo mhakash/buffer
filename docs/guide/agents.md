@@ -44,7 +44,7 @@ that folder.
 | Files | `list_files`, `read_file` (text), `add_file` (copy a file or write a new text file, linked at the end of the note or task) |
 | Custom blocks | `list_blocks`, `get_block`, `save_block`, `delete_block`, `run_block` |
 | Workspaces | `list_workspaces`, `switch_workspace`, `create_workspace`, `rename_workspace` |
-| Window | `show` opens a note or task in the app |
+| Window | `show` opens a note or task in the app; `open_link` opens a [`buffer://` link](links.md) (`get_note` and `get_task` return each item's `link`) |
 
 Everything acts on the active workspace. The focus timer, settings and Secrets & config are not
 exposed.

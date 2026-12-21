@@ -5,6 +5,7 @@
 mod actions;
 mod blocks;
 mod components;
+mod deeplink;
 mod editor;
 mod files;
 mod focus;
@@ -37,6 +38,11 @@ fn main() {
         Some("get") => std::process::exit(vault::cli_get(&args[1..])),
         // `buffer mcp`: MCP server on stdio for agents, forwarding to the running app.
         Some("mcp") => std::process::exit(mcp::run_bridge()),
+        // `buffer open buffer://…` (the Windows protocol handler; terminals, agents).
+        Some("open") => std::process::exit(deeplink::cli_open(&args[1..])),
+        Some(url) if deeplink::Link::parse(url).is_some() => {
+            std::process::exit(deeplink::cli_open(&args))
+        }
         _ => {}
     }
     let app = gpui_kit::application().with_assets(components::Assets);
@@ -46,6 +52,9 @@ fn main() {
             open_main_window(cx);
         }
     });
+
+    // macOS: `buffer://` links clicked anywhere (the bundle registers the scheme).
+    let links = deeplink::listen(&app);
 
     storage::migrate_legacy_dir();
     app.run(|cx: &mut App| {
@@ -71,6 +80,7 @@ fn main() {
         open_main_window(cx);
         cx.activate(true);
         mcp::serve(cx);
+        deeplink::serve(links, cx);
     });
 }
 

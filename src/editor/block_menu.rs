@@ -13,13 +13,16 @@ use gpui_kit::{
 };
 
 use super::{
-    BlockEditor, Caret, model::Kind, selection::Selection, slash::block_types, table::cell_edits,
+    BlockEditor, Caret, display_text, model::Kind, selection::Selection, slash::block_types,
+    table::cell_edits,
 };
 use crate::blocks::{
     self,
     model::{fence_type, parse_config},
 };
 use crate::components::{Download, Look, diagram_download, diagram_look, resolve_image};
+use crate::deeplink::{Link, Route};
+use crate::notes::mentions::sections;
 
 pub(super) struct BlockMenu {
     menu: Entity<PopupMenu>,
@@ -38,6 +41,8 @@ enum Single {
     Diagram(Option<Download>),
     /// "Download as", for a row of one image.
     Image(Download),
+    /// "Copy link to section": a heading, in a page with a link.
+    Heading(Link),
     None,
 }
 
@@ -60,6 +65,9 @@ impl BlockEditor {
             b if matches!(&b.kind, Kind::Code(lang) if fence_type(lang).is_some()) => {
                 Single::Custom
             }
+            b if matches!(b.kind, Kind::Heading(_)) => self
+                .section_link(range.start)
+                .map_or(Single::None, Single::Heading),
             b if b.kind == Kind::Paragraph => match super::images::parse(&b.text).as_deref() {
                 Some([image]) => Download::of(&resolve_image(&image.url.clone().into(), &self.dir))
                     .map_or(Single::None, Single::Image),
@@ -77,6 +85,33 @@ impl BlockEditor {
             build(menu, this, ids, &single, cell, images, window, cx)
         });
         self.show_menu(menu, position, window, cx);
+    }
+
+    /// The page's link at heading `ix`'s section; `None` without a page link or for an empty
+    /// heading.
+    fn section_link(&self, ix: usize) -> Option<Link> {
+        let link = self.link.clone()?;
+        let Route::Note { id, .. } = link.route else {
+            return None;
+        };
+        if display_text(&self.doc.blocks[ix].text).trim().is_empty() {
+            return None;
+        }
+        // `sections` lists the non-empty headings in order, with unique slugs.
+        let nth = self.doc.blocks[..ix]
+            .iter()
+            .filter(|b| {
+                matches!(b.kind, Kind::Heading(_)) && !display_text(&b.text).trim().is_empty()
+            })
+            .count();
+        let section = sections(&self.doc.to_markdown()).into_iter().nth(nth)?;
+        Some(Link {
+            route: Route::Note {
+                id,
+                section: Some(section.slug),
+            },
+            ..link
+        })
     }
 
     /// The formats `download` saves as, from an image's or diagram's hover "Download".
@@ -250,6 +285,15 @@ fn build(
             .separator()
         }
         Single::Image(download) => download_as(menu, download, window, cx).separator(),
+        Single::Heading(link) => {
+            let link = link.clone();
+            menu.item(
+                PopupMenuItem::new("Copy link to section")
+                    .icon(Icon::new(IconName::Link))
+                    .on_click(move |_, window, cx| crate::deeplink::copy(&link, window, cx)),
+            )
+            .separator()
+        }
         Single::None => menu,
     };
     let menu = match cell {

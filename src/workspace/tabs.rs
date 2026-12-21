@@ -16,6 +16,7 @@ use gpui_kit::{
 use super::Workspace;
 use crate::{
     components::icon_button,
+    deeplink::Link,
     history::{History, Place},
     pages::Page,
 };
@@ -406,11 +407,23 @@ impl Workspace {
             )
             .context_menu(move |menu, _, _| {
                 let (dup, close, others) = (this.clone(), this.clone(), this.clone());
+                let link = this.clone();
                 menu.item(
                     PopupMenuItem::new("Duplicate tab")
                         .icon(IconName::CopyPlus)
                         .on_click(move |_, window, cx| {
                             dup.update(cx, |w, cx| w.duplicate_tab(ix, window, cx)).ok();
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy link")
+                        .icon(IconName::Link)
+                        .on_click(move |_, window, cx| {
+                            let Ok(place) = link.read_with(cx, |w, cx| w.tab_place(ix, cx)) else {
+                                return;
+                            };
+                            let link = Link::here(Link::of_place(place), cx);
+                            crate::deeplink::copy(&link, window, cx);
                         }),
                 )
                 .separator()

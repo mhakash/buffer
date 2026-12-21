@@ -28,7 +28,10 @@ like `[Title](12.md)` (12 = its id) in its parent's content, so keep those lines
 a parent. An inline `[@Title](12.md)` (or `12.md#heading-slug`) is a mention, not a sub-page. Note \
 tags and task categories are the same list (list_categories). Custom blocks are scripts whose \
 Markdown output shows where a note contains a ```block <name> fence. Prefer append over \
-rewriting whole notes, and read a note before replacing its content.";
+rewriting whole notes, and read a note before replacing its content. A link like \
+`buffer://note/12?section=setup&workspace=1` names a place in the app (get_note and get_task \
+return one as `link`): `note/<id>` or `task/<id>`, a heading slug as `section`, and the \
+workspace (switch_workspace first if it isn't the active one); open_link shows it to the user.";
 
 fn tools() -> Vec<Tool> {
     let id = |what: &str| json!({ "type": "integer", "description": what });
@@ -357,6 +360,14 @@ fn tools() -> Vec<Tool> {
             kind: Kind::Write,
             props: owner,
             required: &[],
+        },
+        Tool {
+            name: "open_link",
+            description: "Show a `buffer://` link (a note, a note's section, a task, a page) in \
+the app's window for the user. `opened` is false when it names nothing that exists.",
+            kind: Kind::Write,
+            props: json!({ "url": { "type": "string", "description": "A buffer:// link" } }),
+            required: &["url"],
         },
     ]
 }

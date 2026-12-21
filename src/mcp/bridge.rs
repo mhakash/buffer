@@ -98,6 +98,11 @@ fn pretty(value: &Value) -> String {
     }
 }
 
+/// One tool call outside MCP (`buffer open`), starting the app if needed.
+pub fn send(tool: &str, args: Value) -> Result<Value, String> {
+    call(&mut None, tool, args)
+}
+
 /// Sends a tool call to the app, (re)connecting or starting it as needed.
 fn call(app: &mut Option<Connection>, tool: &str, args: Value) -> Result<Value, String> {
     let request = Request {
