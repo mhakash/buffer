@@ -17,6 +17,7 @@ icon_assets!(
         Calendar,
         ChevronsUpDown,
         Circle,
+        ClipboardPaste,
         CircleCheck,
         CircleDot,
         Clock,
@@ -66,6 +67,7 @@ icon_assets!(
         Presentation,
         Quote,
         RotateCcw,
+        Scissors,
         ScrollText,
         SkipForward,
         SlidersHorizontal,
@@ -82,6 +84,7 @@ icon_assets!(
         Trash,
         Trophy,
         Type,
+        Unlink,
         Upload,
         Workflow,
         X,
@@ -217,6 +220,9 @@ mod tests {
             IconName::BetweenHorizontalEnd,
             IconName::BetweenVerticalStart,
             IconName::BetweenVerticalEnd,
+            IconName::ClipboardPaste,
+            IconName::Scissors,
+            IconName::Unlink,
         ] {
             let bytes = Assets.load(&name.path()).unwrap().unwrap();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));

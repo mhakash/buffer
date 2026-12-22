@@ -1,19 +1,28 @@
 //! The block menu, opened by clicking a block's ⋮⋮ handle or right-clicking the block. It
-//! acts on the selection when the block is part of it, else on that block alone.
+//! acts on the selection when the block is part of it, else on that block alone. A right-click
+//! on a link opens a link menu instead, and on text selected in the block being edited, a
+//! cut / copy / paste menu.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui_kit::component::{
     Icon,
+    input::{Copy, Cut, Paste},
     menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, Entity, Focusable, Pixels,
-    Point, Subscription, WeakEntity, Window, anchored, assets::IconName, deferred, prelude::*, px,
+    Action, AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, DismissEvent, Entity,
+    Focusable, Pixels, Point, Subscription, WeakEntity, Window, anchored, assets::IconName,
+    deferred, prelude::*, px,
 };
 
 use super::{
-    BlockEditor, Caret, display_text, model::Kind, selection::Selection, slash::block_types,
+    BlockEditor, Caret, display_text,
+    model::Kind,
+    rich::{LinkMenu, inline},
+    selection::Selection,
+    slash::block_types,
     table::cell_edits,
 };
 use crate::blocks::{
@@ -47,6 +56,174 @@ enum Single {
 }
 
 impl BlockEditor {
+    /// A right-click on block `ix`: in the block being edited, the link under the pointer or
+    /// the selected text gets its own menu; anywhere else, the block menu. (Links in blocks
+    /// not being edited are caught by `link_menu_handler`.)
+    pub(super) fn open_context_menu(
+        &mut self,
+        ix: usize,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active == Some(ix) && self.selection.is_none() {
+            let input = self.input.read(cx);
+            if let Some(s) = input.link_source_at(position) {
+                return self.open_link_menu(ix, s, position, window, cx);
+            }
+            if input.has_selection() {
+                return self.open_text_menu(position, window, cx);
+            }
+        }
+        self.open_block_menu(ix, position, None, window, cx);
+    }
+
+    /// For `rich_text_view`: a right-click on a link in block `id` opens the link menu.
+    pub(super) fn link_menu_handler(&self, id: u64, cx: &Context<Self>) -> LinkMenu {
+        let this = cx.entity().downgrade();
+        Rc::new(move |s, position, window, cx| {
+            this.update(cx, |editor, cx| {
+                if editor.block_menu.is_none()
+                    && let Some(ix) = editor.index_of(id)
+                {
+                    editor.open_link_menu(ix, s, position, window, cx);
+                }
+            })
+            .ok();
+        })
+    }
+
+    /// Open, copy, edit or remove the link holding source offset `s` of block `ix`.
+    fn open_link_menu(
+        &mut self,
+        ix: usize,
+        s: usize,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editing = self.active == Some(ix);
+        let source = if editing {
+            self.text(cx)
+        } else {
+            self.doc.blocks[ix].text.clone()
+        };
+        let Some(span) = inline::link_span(&source, s) else {
+            return;
+        };
+        let url = inline::target_url(&source, &span);
+        let bare = span.open.is_empty();
+        let (id, dir) = (self.doc.blocks[ix].id, self.dir.clone());
+        let this = cx.entity().downgrade();
+        let restore = editing.then(|| self.input.focus_handle(cx));
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            // Puts the caret in the link (opening the block if needed), then runs `then`.
+            let at_link = |then: fn(&mut BlockEditor, &mut Window, &mut Context<BlockEditor>)| {
+                let this = this.clone();
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    this.update(cx, |editor, cx| editor.at_link(id, s, then, window, cx))
+                        .ok();
+                }
+            };
+            let open = url.clone();
+            let copy = url.clone();
+            let dir = dir.clone();
+            menu.when_some(restore.clone(), |menu, focus| menu.action_context(focus))
+                .item(
+                    PopupMenuItem::new("Open link")
+                        .icon(Icon::new(IconName::ExternalLink))
+                        .on_click(move |_, window, cx| {
+                            crate::components::open_link(&open, position, &dir, window, cx);
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy link")
+                        .icon(Icon::new(IconName::Copy))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                        }),
+                )
+                .separator()
+                .item(
+                    PopupMenuItem::new("Edit link")
+                        .icon(Icon::new(IconName::Pencil))
+                        .on_click(at_link(|editor, window, cx| {
+                            editor.open_link_edit(window, cx)
+                        })),
+                )
+                .when(!bare, |menu| {
+                    menu.item(
+                        PopupMenuItem::new("Remove link")
+                            .icon(Icon::new(IconName::Unlink))
+                            .on_click(at_link(|editor, _, cx| {
+                                editor.input.update(cx, |input, cx| input.unlink(cx));
+                            })),
+                    )
+                })
+                .min_w(px(180.))
+        });
+        self.show_menu(menu, position, window, cx);
+    }
+
+    /// Put the caret at source offset `s` of block `id` and run `then` once the block is laid
+    /// out for editing (the link editor is placed from the layout).
+    fn at_link(
+        &mut self,
+        id: u64,
+        s: usize,
+        then: fn(&mut BlockEditor, &mut Window, &mut Context<BlockEditor>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.index_of(id) else { return };
+        if self.active == Some(ix) {
+            self.input.update(cx, |input, cx| {
+                input.set_selected_range(s..s, cx);
+                input.focus(window, cx);
+            });
+            return then(self, window, cx);
+        }
+        let stale = self.input.read(cx).text_bounds();
+        self.activate(ix, Caret::At(s), window, cx);
+        when_laid_out(cx.entity().downgrade(), stale, 5, then, window);
+    }
+
+    /// Cut, copy and paste on the text selected in the block being edited.
+    fn open_text_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = self.input.focus_handle(cx);
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let run = |action: &'static dyn Action| {
+                let focus = focus.clone();
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    focus.dispatch_action(action, window, cx);
+                }
+            };
+            menu.action_context(focus.clone())
+                .item(
+                    PopupMenuItem::new("Cut")
+                        .icon(Icon::new(IconName::Scissors))
+                        .on_click(run(&Cut)),
+                )
+                .item(
+                    PopupMenuItem::new("Copy")
+                        .icon(Icon::new(IconName::Copy))
+                        .on_click(run(&Copy)),
+                )
+                .item(
+                    PopupMenuItem::new("Paste")
+                        .icon(Icon::new(IconName::ClipboardPaste))
+                        .on_click(run(&Paste)),
+                )
+                .min_w(px(160.))
+        });
+        self.show_menu(menu, position, window, cx);
+    }
+
     pub(super) fn open_block_menu(
         &mut self,
         ix: usize,
@@ -208,6 +385,30 @@ impl BlockEditor {
             .into_any_element(),
         )
     }
+}
+
+/// Run `then` once the editor's text input is laid out somewhere other than `stale` (in a block
+/// just opened), or after `tries` frames (it was last laid out in that same place).
+fn when_laid_out(
+    this: WeakEntity<BlockEditor>,
+    stale: Option<Bounds<Pixels>>,
+    tries: u8,
+    then: fn(&mut BlockEditor, &mut Window, &mut Context<BlockEditor>),
+    window: &mut Window,
+) {
+    window.refresh();
+    window.on_next_frame(move |window, cx| {
+        let weak = this.clone();
+        this.update(cx, |editor, cx| {
+            let bounds = editor.input.read(cx).text_bounds();
+            if tries == 0 || bounds.is_some_and(|b| Some(b) != stale) {
+                then(editor, window, cx);
+            } else {
+                when_laid_out(weak, stale, tries - 1, then, window);
+            }
+        })
+        .ok();
+    });
 }
 
 /// Re-render a just-opened menu for the next `frames` frames. A scrollable menu scrolls to

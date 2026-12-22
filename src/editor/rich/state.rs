@@ -544,7 +544,7 @@ impl RichTextState {
     }
 
     /// Turn the link holding the caret back into its label.
-    pub(super) fn unlink(&mut self, cx: &mut Context<Self>) {
+    pub fn unlink(&mut self, cx: &mut Context<Self>) {
         let Some((span, _)) = self.link_at_caret().filter(|(s, _)| !s.open.is_empty()) else {
             return;
         };
@@ -846,6 +846,18 @@ impl RichTextState {
 
     /// Target of the link drawn at `position` (display offset `d`), if any.
     fn link_under(&self, position: Point<Pixels>, d: usize) -> Option<String> {
+        inline::link_at(&self.source, self.link_source_under(position, d)?)
+    }
+
+    /// A source offset inside the link drawn at window `position`, if any.
+    pub fn link_source_at(&self, position: Point<Pixels>) -> Option<usize> {
+        if self.plain {
+            return None;
+        }
+        self.link_source_under(position, self.index_at(position))
+    }
+
+    fn link_source_under(&self, position: Point<Pixels>, d: usize) -> Option<usize> {
         let layout = self.layout()?;
         // `index_for_position` rounds to the nearest gap: only count a hit on a glyph.
         layout.index_for_position(position).ok()?;
@@ -860,7 +872,11 @@ impl RichTextState {
         } else {
             d.checked_sub(1).filter(|d| on_link(*d))?
         };
-        inline::link_at(&self.source, self.inline.to_source(d, Bias::Right))
+        Some(self.inline.to_source(d, Bias::Right))
+    }
+
+    pub fn has_selection(&self) -> bool {
+        !self.sel.is_empty()
     }
 
     pub(super) fn on_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1111,7 +1127,7 @@ impl RichTextState {
     /// Copies Markdown, so formatting survives a paste back into a note.
     /// Copies the text as shown, with its Markdown attached so formatting survives a paste
     /// back into a note. With nothing selected the action goes on (block selection).
-    pub(super) fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if self.sel.is_empty() {
             cx.propagate();
             return;
@@ -1125,14 +1141,14 @@ impl RichTextState {
         });
     }
 
-    pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
         if !self.sel.is_empty() {
             self.copy(&Copy, window, cx);
             self.replace(None, "", cx);
         }
     }
 
-    pub(super) fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         let item = cx.read_from_clipboard();
         let markdown = item
             .as_ref()

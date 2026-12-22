@@ -162,7 +162,7 @@ impl BlockEditor {
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     if let Some(ix) = this.index_of(id) {
-                        this.open_block_menu(ix, event.position, None, window, cx);
+                        this.open_context_menu(ix, event.position, window, cx);
                     }
                 }),
             );
@@ -397,7 +397,11 @@ impl BlockEditor {
                         self.dir.clone(),
                     ))
                 } else {
-                    d.child(rich_text_view(&block.text, theme))
+                    d.child(rich_text_view(
+                        &block.text,
+                        theme,
+                        Some(self.link_menu_handler(id, cx)),
+                    ))
                 }
             })
             .into_any_element()

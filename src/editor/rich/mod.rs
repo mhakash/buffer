@@ -13,5 +13,5 @@ pub mod format;
 pub mod inline;
 mod state;
 
-pub use element::{RichText, rich_text_view};
+pub use element::{LinkMenu, RichText, rich_text_view};
 pub use state::{EditLink, Format, RichTextState};

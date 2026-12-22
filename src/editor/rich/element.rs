@@ -3,18 +3,19 @@
 //! weights come from the parent's text style, so it lines up with the rendered block.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, Theme, h_flex, tooltip::Tooltip};
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, ClipboardItem, CursorStyle, ElementId, ElementInputHandler,
-    Entity, FontStyle, FontWeight, HighlightStyle, HitboxBehavior, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    RenderOnce, SharedString, StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText,
-    TextLayout, UnderlineStyle, Window, anchored, assets::IconName, canvas, deferred, div, fill,
-    point, prelude::FluentBuilder, px, size,
+    Anchor, AnyElement, App, Bounds, ClipboardItem, CursorStyle, DispatchPhase, ElementId,
+    ElementInputHandler, Entity, FontStyle, FontWeight, HighlightStyle, HitboxBehavior,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, Point, RenderOnce, SharedString, StatefulInteractiveElement,
+    StrikethroughStyle, Styled, StyledText, TextLayout, UnderlineStyle, Window, anchored,
+    assets::IconName, canvas, deferred, div, fill, point, prelude::FluentBuilder, px, size,
 };
 
-use super::inline::{Marks, PAD_LEN, Pads};
+use super::inline::{Bias, Marks, PAD_LEN, Pads};
 use super::state::{Format, RichTextState};
 
 const CARET_W: f32 = 2.;
@@ -37,15 +38,29 @@ impl RichText {
     }
 }
 
+/// Called on a right-click on a link in `rich_text_view`, with a source offset inside the link
+/// and the click's window position.
+pub type LinkMenu = Rc<dyn Fn(usize, Point<Pixels>, &mut Window, &mut App)>;
+
 /// `source` drawn exactly as `RichText` draws it while editing, so opening a block for
 /// editing doesn't change how it looks.
-pub fn rich_text_view(source: &str, theme: &Theme) -> impl IntoElement + use<> {
+pub fn rich_text_view(
+    source: &str,
+    theme: &Theme,
+    on_link_menu: Option<LinkMenu>,
+) -> impl IntoElement + use<> {
     let inline = super::inline::Inline::parse(source);
     let code = inline.code_ranges();
     let pads = Pads::around(&code);
     let drawn = pads.draw(&inline.display);
     let (runs, fonts) = highlights(&inline.display, &inline.styles, None, theme);
     let links = drawn_ranges(&pads, link_ranges(&inline.styles));
+    let targets: Vec<(Range<usize>, usize)> = inline
+        .styles
+        .iter()
+        .filter(|(_, m)| m.link)
+        .map(|(r, _)| (pads.range(r), inline.to_source(r.start, Bias::Right)))
+        .collect();
     let styled = StyledText::new(drawn.clone())
         .with_highlights(drawn_runs(&pads, runs))
         .with_font_family_overrides(drawn_runs(&pads, fonts));
@@ -60,7 +75,48 @@ pub fn rich_text_view(source: &str, theme: &Theme) -> impl IntoElement + use<> {
             theme.accent,
         ))
         .child(styled)
+        .when_some(on_link_menu, |d, on_menu| {
+            d.child(link_menu(layout.clone(), drawn.clone(), targets, on_menu))
+        })
         .child(link_cursor(layout, drawn, links, false))
+}
+
+/// Right-clicks on links (drawn range, a source offset inside the link) go to `on_menu`.
+fn link_menu(
+    layout: TextLayout,
+    display: String,
+    targets: Vec<(Range<usize>, usize)>,
+    on_menu: LinkMenu,
+) -> impl IntoElement {
+    canvas(
+        move |_, window, _| {
+            targets
+                .iter()
+                .flat_map(|(range, s)| {
+                    span_boxes(&layout, &display, std::slice::from_ref(range))
+                        .into_iter()
+                        .map(|b| (window.insert_hitbox(b, HitboxBehavior::Normal), *s))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        },
+        move |_, hits, window, _| {
+            if hits.is_empty() {
+                return;
+            }
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || event.button != MouseButton::Right {
+                    return;
+                }
+                if let Some((_, s)) = hits.iter().find(|(h, _)| h.is_hovered(window)) {
+                    cx.stop_propagation();
+                    on_menu(*s, event.position, window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 /// Display ranges as laid out (pads in).

@@ -672,9 +672,11 @@ impl BlockEditor {
 }
 
 impl BlockEditor {
-    /// After a blur: editing ends unless focus is still in the block or its `/` or `@` menu.
+    /// After a blur: editing ends unless focus is still in the block, its `/` or `@` menu, or
+    /// its right-click menu (which gives focus back when it closes).
     fn deactivate_if_unfocused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.input.focus_handle(cx).is_focused(window)
+        if self.block_menu.is_none()
+            && !self.input.focus_handle(cx).is_focused(window)
             && !self.slash_input.focus_handle(cx).is_focused(window)
             && !self.mention_input.focus_handle(cx).is_focused(window)
             && !self.link_edit_focused(window, cx)

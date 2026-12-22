@@ -186,7 +186,7 @@ impl BlockEditor {
                         .text_size(px(size))
                         .line_height(px(line_h))
                         .when(r == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
-                        .child(rich_text_view(text, theme))
+                        .child(rich_text_view(text, theme, None))
                         .into_any_element()
                 } else {
                     markdown_view(
