@@ -1,6 +1,6 @@
 # Labs
 
-Small standalone tools in one place: **Labs** in the sidebar (⌘5, View menu) shows a catalog of cards, one per tool. Click a card and the tool takes the whole area under a slim header: **Labs / Diagram**, with the tool's own controls on the right. Click **Labs** in the header to go back to the catalog. The open tool is part of where you are: back/forward (⌘[ ⌘]) moves between the catalog and a tool, each tab keeps its own, and **Labs** in the sidebar (or ⌘5) always shows the catalog.
+Small standalone tools in one place: **Labs** in the sidebar (⌘5, View menu) shows a catalog of cards, one per tool. Click a card and the tool takes the whole area under a slim header: **Labs / Diagram**, with the tool's own controls on the right. Click **Labs** in the header to go back to the catalog. The open tool is part of where you are: back/forward (⌘[ ⌘]) moves between the catalog and a tool, each tab keeps its own and is named after its tool (icon and name, e.g. **Diagram**), and **Labs** in the sidebar (or ⌘5) always shows the catalog.
 
 Each tool's text is a plain file in the workspace ([data](data.md)), saved a moment after you stop typing and when you leave the page.
 

@@ -248,9 +248,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A tab's icon and title: its note's or task's title, else the page's name.
+    /// A tab's icon and title: its note's or task's title, its Labs tool, else the page's name.
     fn tab_label(&self, ix: usize, cx: &gpui_kit::App) -> (IconName, SharedString) {
         let place = self.tab_place(ix, cx);
+        if let Some(tool) = place.lab.filter(|_| place.page == Page::Labs) {
+            return (tool.icon(), tool.label().into());
+        }
         let note = place.note.and_then(|id| {
             self.notes
                 .read(cx)

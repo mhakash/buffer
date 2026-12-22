@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "buffer"
-version = "0.58.0"
+version = "0.58.1"
 dependencies = [
  "anyhow",
  "chrono",
