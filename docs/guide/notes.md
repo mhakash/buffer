@@ -106,7 +106,7 @@ the file stays yours.
 | Drag ⋮⋮ | Move the block (or the whole selection); a line shows where it lands |
 | Click ⋮⋮ or right-click a block | Turn into, copy, duplicate, move up/down, delete. Right-click on a link instead offers Open, Copy, Edit and Remove link; on text selected in the block being edited, Cut, Copy and Paste |
 | Code (`/code`, or ```` ``` ````) | Syntax colors as you type, the same as when it's shown. The language sits top left: click it (hover shows ▾) for the menu of languages (the fence's info string, ```` ```python ````; anything after the language, like `title=x`, is kept); **Mermaid diagram** turns it into a diagram. **Copy** (top right, on hover) copies the code |
-| Table (`/table`, or any GFM table) | Click a cell to edit it; Tab / ⇧Tab and ←→ at an edge walk cells (Tab past the last adds a row); ↑↓ change rows; Enter goes down (adds a row at the bottom); ⌘Enter leaves. Hover + bars add a row / column; right-click a cell to insert or delete rows and columns. Saved as a padded GFM table, column alignment kept |
+| Table (`/table`, or any GFM table) | Click a cell to edit it; Tab / ⇧Tab and ←→ at an edge walk cells (Tab past the last adds a row); ↑↓ change rows; Enter goes down (adds a row at the bottom); ⌘Enter leaves. Hover + bars add a row / column; right-click a cell (only it is marked) to insert or delete rows and columns or copy it; on a link or selected text in a cell, the same menus as elsewhere. Saved as a padded GFM table, column alignment kept |
 
 ## Markdown mode
 

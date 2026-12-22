@@ -159,6 +159,10 @@ impl BlockEditor {
         let id = block.id;
         let table = Table::parse(&block.text);
         let active = (self.active == Some(ix)).then_some(self.cell);
+        let menu_cell = self
+            .menu_cell()
+            .filter(|(menu_id, _)| *menu_id == id)
+            .map(|(_, cell)| cell);
         let (size, line_h) = if self.compact { (13., 20.) } else { (15., 23.) };
         let style = || {
             if self.compact {
@@ -186,7 +190,11 @@ impl BlockEditor {
                         .text_size(px(size))
                         .line_height(px(line_h))
                         .when(r == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
-                        .child(rich_text_view(text, theme, None))
+                        .child(rich_text_view(
+                            text,
+                            theme,
+                            Some(self.link_menu_handler(id, Some((r, c)), cx)),
+                        ))
                         .into_any_element()
                 } else {
                     markdown_view(
@@ -205,6 +213,9 @@ impl BlockEditor {
                     .px_2()
                     .py_1()
                     .when(c > 0, |d| d.border_l_1().border_color(theme.border))
+                    .when(menu_cell == Some((r, c)), |d| {
+                        d.bg(theme.ring.opacity(0.14))
+                    })
                     .cursor_text()
                     .text_size(px(size))
                     .line_height(px(line_h))
@@ -218,7 +229,13 @@ impl BlockEditor {
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             if let Some(ix) = this.index_of(id) {
-                                this.open_block_menu(ix, event.position, Some((r, c)), window, cx);
+                                this.open_context_menu(
+                                    ix,
+                                    Some((r, c)),
+                                    event.position,
+                                    window,
+                                    cx,
+                                );
                             }
                         }),
                     )

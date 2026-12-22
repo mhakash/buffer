@@ -1,7 +1,7 @@
 //! The block menu, opened by clicking a block's ⋮⋮ handle or right-clicking the block. It
 //! acts on the selection when the block is part of it, else on that block alone. A right-click
-//! on a link opens a link menu instead, and on text selected in the block being edited, a
-//! cut / copy / paste menu.
+//! on a link opens a link menu instead, on text selected in the block being edited a
+//! cut / copy / paste menu, and on a table cell that cell's menu (row and column edits).
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -19,7 +19,7 @@ use gpui_kit::{
 
 use super::{
     BlockEditor, Caret, display_text,
-    model::Kind,
+    model::{Kind, Table},
     rich::{LinkMenu, inline},
     selection::Selection,
     slash::block_types,
@@ -36,6 +36,8 @@ use crate::notes::mentions::sections;
 pub(super) struct BlockMenu {
     menu: Entity<PopupMenu>,
     position: Point<Pixels>,
+    /// The table cell it's open on: (block id, (row, col)).
+    cell: Option<(u64, (usize, usize))>,
     _dismiss: Subscription,
 }
 
@@ -56,57 +58,77 @@ enum Single {
 }
 
 impl BlockEditor {
-    /// A right-click on block `ix`: in the block being edited, the link under the pointer or
-    /// the selected text gets its own menu; anywhere else, the block menu. (Links in blocks
-    /// not being edited are caught by `link_menu_handler`.)
+    /// A right-click on block `ix` (on table cell `cell`): in the block or cell being edited,
+    /// the link under the pointer or the selected text gets its own menu; else a cell gets the
+    /// cell menu and a block the block menu. (Links in text not being edited are caught by
+    /// `link_menu_handler`.)
     pub(super) fn open_context_menu(
         &mut self,
         ix: usize,
+        cell: Option<(usize, usize)>,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.active == Some(ix) && self.selection.is_none() {
+        if self.editing_at(ix, cell) && self.selection.is_none() {
             let input = self.input.read(cx);
             if let Some(s) = input.link_source_at(position) {
-                return self.open_link_menu(ix, s, position, window, cx);
+                return self.open_link_menu(ix, cell, s, position, window, cx);
             }
             if input.has_selection() {
                 return self.open_text_menu(position, window, cx);
             }
         }
-        self.open_block_menu(ix, position, None, window, cx);
+        match cell {
+            Some(cell) => self.open_cell_menu(ix, cell, position, window, cx),
+            None => self.open_block_menu(ix, position, window, cx),
+        }
     }
 
-    /// For `rich_text_view`: a right-click on a link in block `id` opens the link menu.
-    pub(super) fn link_menu_handler(&self, id: u64, cx: &Context<Self>) -> LinkMenu {
+    /// Block `ix` (its cell `cell`, for a table) is the text being edited.
+    fn editing_at(&self, ix: usize, cell: Option<(usize, usize)>) -> bool {
+        self.active == Some(ix) && cell.is_none_or(|c| c == self.cell)
+    }
+
+    /// For `rich_text_view`: a right-click on a link in block `id` (its cell `cell`) opens the
+    /// link menu.
+    pub(super) fn link_menu_handler(
+        &self,
+        id: u64,
+        cell: Option<(usize, usize)>,
+        cx: &Context<Self>,
+    ) -> LinkMenu {
         let this = cx.entity().downgrade();
         Rc::new(move |s, position, window, cx| {
             this.update(cx, |editor, cx| {
                 if editor.block_menu.is_none()
                     && let Some(ix) = editor.index_of(id)
                 {
-                    editor.open_link_menu(ix, s, position, window, cx);
+                    editor.open_link_menu(ix, cell, s, position, window, cx);
                 }
             })
             .ok();
         })
     }
 
-    /// Open, copy, edit or remove the link holding source offset `s` of block `ix`.
+    /// Open, copy, edit or remove the link holding source offset `s` of block `ix` (its cell
+    /// `cell`).
     fn open_link_menu(
         &mut self,
         ix: usize,
+        cell: Option<(usize, usize)>,
         s: usize,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let editing = self.active == Some(ix);
-        let source = if editing {
-            self.text(cx)
-        } else {
-            self.doc.blocks[ix].text.clone()
+        let editing = self.editing_at(ix, cell);
+        let source = match cell {
+            _ if editing => self.text(cx),
+            Some((r, c)) => Table::parse(&self.doc.blocks[ix].text)
+                .cell(r, c)
+                .to_string(),
+            None => self.doc.blocks[ix].text.clone(),
         };
         let Some(span) = inline::link_span(&source, s) else {
             return;
@@ -114,6 +136,9 @@ impl BlockEditor {
         let url = inline::target_url(&source, &span);
         let bare = span.open.is_empty();
         let (id, dir) = (self.doc.blocks[ix].id, self.dir.clone());
+        if !editing {
+            self.deactivate(cx);
+        }
         let this = cx.entity().downgrade();
         let restore = editing.then(|| self.input.focus_handle(cx));
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
@@ -121,8 +146,10 @@ impl BlockEditor {
             let at_link = |then: fn(&mut BlockEditor, &mut Window, &mut Context<BlockEditor>)| {
                 let this = this.clone();
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    this.update(cx, |editor, cx| editor.at_link(id, s, then, window, cx))
-                        .ok();
+                    this.update(cx, |editor, cx| {
+                        editor.at_link(id, cell, s, then, window, cx)
+                    })
+                    .ok();
                 }
             };
             let open = url.clone();
@@ -165,18 +192,19 @@ impl BlockEditor {
         self.show_menu(menu, position, window, cx);
     }
 
-    /// Put the caret at source offset `s` of block `id` and run `then` once the block is laid
-    /// out for editing (the link editor is placed from the layout).
+    /// Put the caret at source offset `s` of block `id` (its cell `cell`) and run `then` once
+    /// the text is laid out for editing (the link editor is placed from the layout).
     fn at_link(
         &mut self,
         id: u64,
+        cell: Option<(usize, usize)>,
         s: usize,
         then: fn(&mut BlockEditor, &mut Window, &mut Context<BlockEditor>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(ix) = self.index_of(id) else { return };
-        if self.active == Some(ix) {
+        if self.editing_at(ix, cell) {
             self.input.update(cx, |input, cx| {
                 input.set_selected_range(s..s, cx);
                 input.focus(window, cx);
@@ -184,8 +212,62 @@ impl BlockEditor {
             return then(self, window, cx);
         }
         let stale = self.input.read(cx).text_bounds();
-        self.activate(ix, Caret::At(s), window, cx);
+        match cell {
+            Some(cell) => self.activate_cell(ix, cell, Caret::At(s), window, cx),
+            None => self.activate(ix, Caret::At(s), window, cx),
+        }
         when_laid_out(cx.entity().downgrade(), stale, 5, then, window);
+    }
+
+    /// Row and column edits for cell `cell` of table block `ix`, and copying its text. Only
+    /// that cell is marked while the menu is open.
+    fn open_cell_menu(
+        &mut self,
+        ix: usize,
+        cell: (usize, usize),
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.deactivate(cx);
+        self.selection = None;
+        let id = self.doc.blocks[ix].id;
+        let text = display_text(Table::parse(&self.doc.blocks[ix].text).cell(cell.0, cell.1));
+        let this = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            let (row, col) = cell;
+            for (label, icon, edit) in cell_edits() {
+                let this = this.clone();
+                menu = menu.item(PopupMenuItem::new(label).icon(Icon::new(icon)).on_click(
+                    move |_, _, cx| {
+                        this.update(cx, |editor, cx| {
+                            editor.edit_table(id, |t| edit(t, row, col), cx);
+                        })
+                        .ok();
+                    },
+                ));
+            }
+            let text = text.clone();
+            menu.separator()
+                .item(
+                    PopupMenuItem::new("Copy cell")
+                        .icon(Icon::new(IconName::Copy))
+                        .disabled(text.trim().is_empty())
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        }),
+                )
+                .min_w(px(200.))
+        });
+        self.show_menu(menu, position, window, cx);
+        if let Some(open) = &mut self.block_menu {
+            open.cell = Some((id, cell));
+        }
+    }
+
+    /// The table cell a right-click menu is open on: (block id, (row, col)).
+    pub(super) fn menu_cell(&self) -> Option<(u64, (usize, usize))> {
+        self.block_menu.as_ref()?.cell
     }
 
     /// Cut, copy and paste on the text selected in the block being edited.
@@ -228,7 +310,6 @@ impl BlockEditor {
         &mut self,
         ix: usize,
         position: Point<Pixels>,
-        cell: Option<(usize, usize)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -252,14 +333,12 @@ impl BlockEditor {
             },
             _ => Single::None,
         };
-        // A right-click on a table cell adds row and column edits.
-        let cell = cell.filter(|_| range.len() == 1);
         let images = self.image_menu(&range);
         self.select(Selection::span(range.clone()), window, cx);
         let ids: Vec<u64> = self.doc.blocks[range].iter().map(|b| b.id).collect();
         let this = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            build(menu, this, ids, &single, cell, images, window, cx)
+            build(menu, this, ids, &single, images, window, cx)
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -365,6 +444,7 @@ impl BlockEditor {
         self.block_menu = Some(BlockMenu {
             menu: menu.clone(),
             position,
+            cell: None,
             _dismiss: dismiss,
         });
         menu.focus_handle(cx).focus(window, cx);
@@ -431,7 +511,6 @@ fn build(
     this: WeakEntity<BlockEditor>,
     ids: Vec<u64>,
     single: &Single,
-    cell: Option<(usize, usize)>,
     (join, split): (bool, bool),
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
@@ -512,24 +591,6 @@ fn build(
             .separator()
         }
         Single::None => menu,
-    };
-    let menu = match cell {
-        Some((row, col)) => {
-            let mut menu = menu;
-            for (label, icon, edit) in cell_edits() {
-                let (this, id) = (this.clone(), ids[0]);
-                menu = menu.item(PopupMenuItem::new(label).icon(Icon::new(icon)).on_click(
-                    move |_, _, cx| {
-                        this.update(cx, |editor, cx| {
-                            editor.edit_table(id, |t| edit(t, row, col), cx);
-                        })
-                        .ok();
-                    },
-                ));
-            }
-            menu.separator()
-        }
-        None => menu,
     };
     let menu = if join || split {
         let mut menu = menu;

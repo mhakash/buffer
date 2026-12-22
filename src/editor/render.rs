@@ -162,7 +162,7 @@ impl BlockEditor {
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     if let Some(ix) = this.index_of(id) {
-                        this.open_context_menu(ix, event.position, window, cx);
+                        this.open_context_menu(ix, None, event.position, window, cx);
                     }
                 }),
             );
@@ -400,7 +400,7 @@ impl BlockEditor {
                     d.child(rich_text_view(
                         &block.text,
                         theme,
-                        Some(self.link_menu_handler(id, cx)),
+                        Some(self.link_menu_handler(id, None, cx)),
                     ))
                 }
             })
