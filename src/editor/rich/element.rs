@@ -675,9 +675,18 @@ fn paint_caret(
     if s.selecting {
         let drag = state.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-            if phase.bubble() && event.pressed_button == Some(MouseButton::Left) {
-                drag.update(cx, |s, cx| s.on_drag(event.position, cx));
+            if !phase.bubble() {
+                return;
             }
+            // A move with the button up: its release never reached us (let go outside the
+            // window, or while another app was in front).
+            drag.update(cx, |s, cx| {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    s.on_drag(event.position, cx);
+                } else {
+                    s.end_selecting(cx);
+                }
+            });
         });
     }
     if s.selecting || s.press_link_pending() {

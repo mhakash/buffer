@@ -123,7 +123,7 @@ impl RichTextState {
         cx.on_focus(&focus_handle, window, |_, _, cx| cx.emit(InputEvent::Focus))
             .detach();
         cx.on_blur(&focus_handle, window, |this, _, cx| {
-            this.selecting = false;
+            this.end_selecting(cx);
             this.marked = None;
             cx.emit(InputEvent::Blur);
             cx.notify();
@@ -831,7 +831,11 @@ impl RichTextState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.selecting = false;
+        // The last move may not have reached where the press was released (a quick flick).
+        if self.selecting && event.button == MouseButton::Left {
+            self.on_drag(event.position, cx);
+        }
+        self.end_selecting(cx);
         if let Some(url) = self.press_link.take()
             && self.sel.is_empty()
             && event.button == MouseButton::Left
@@ -877,6 +881,15 @@ impl RichTextState {
 
     pub fn has_selection(&self) -> bool {
         !self.sel.is_empty()
+    }
+
+    /// The press that started a drag selection is over: redraw, so what waits for the
+    /// selection to be made (the format toolbar) shows now, not on some later frame.
+    pub(super) fn end_selecting(&mut self, cx: &mut Context<Self>) {
+        if self.selecting {
+            self.selecting = false;
+            cx.notify();
+        }
     }
 
     pub(super) fn on_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {

@@ -7,11 +7,14 @@
 //! | `format` | toggling bold/italic/strike/code on a range: per-character marks written back as clean Markdown (pure, tested) |
 //! | `state` | `RichTextState`: text, selection, editing actions, undo, platform text input |
 //! | `element` | `RichText`: draws it (text, selection, caret) and takes the mouse |
+//! | `tests` | mouse selection replayed as window events (headless) |
 
 mod element;
 pub mod format;
 pub mod inline;
 mod state;
+#[cfg(test)]
+mod tests;
 
 pub use element::{LinkMenu, RichText, rich_text_view};
 pub use state::{EditLink, Format, RichTextState};

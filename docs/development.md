@@ -7,7 +7,7 @@
 | `make install` | Builds a release, installs `~/Applications/Buffer.app`, relaunches it |
 | `make dev` | Rebuilds and relaunches on every save, throwaway data in `/tmp/buffer-dev` (`brew install bacon`; job in `bacon.toml`) |
 | `make run` | `cargo run` (debug build, **your real data**) |
-| `make test` | Unit tests |
+| `make test` | Unit tests, plus UI tests in headless windows (`#[gpui_kit::test]`, kit `test-support` enabled for tests only; see `editor/rich/tests.rs`) |
 | `make icon` | Regenerates `assets/AppIcon.icns` from `scripts/make_icon.swift` |
 | `BUFFER_DATA_DIR=/tmp/wd cargo run` | Debug build against a throwaway data folder |
 | `scripts/demo/seed.py DIR` | Fills an empty folder with demo tasks, notes, a custom block and focus history (dates relative to today) |

@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.57.4"
+version = "0.57.5"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -42,6 +42,10 @@ ttf-parser = "0.25"
 pulldown-cmark = { version = "0.13", default-features = false }
 flate2 = "1"
 crc32fast = "1"
+
+[dev-dependencies]
+# Same kit, plus its UI test support (headless windows, simulated input), for tests only.
+gpui-kit = { version = "=0.12.0", features = ["syntect", "test-support"] }
 
 [target.'cfg(windows)'.dependencies]
 # The MCP socket: AF_UNIX sockets (Windows 10 1803+) with std's `UnixStream`/`UnixListener` API,
