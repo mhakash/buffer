@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use super::inline::{Inline, Marks, link_destination, scan_all, target_url};
+use super::inline::{Bias, Inline, Marks, link_destination, scan_all, target_url};
 
 /// A mark the toolbar and shortcuts toggle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub enum Mark {
 }
 
 impl Mark {
-    fn get(self, m: &Marks) -> bool {
+    pub fn get(self, m: &Marks) -> bool {
         match self {
             Mark::Bold => m.bold,
             Mark::Italic => m.italic,
@@ -28,7 +28,7 @@ impl Mark {
         }
     }
 
-    fn set(self, m: &mut Marks, on: bool) {
+    pub fn set(self, m: &mut Marks, on: bool) {
         match self {
             Mark::Bold => m.bold = on,
             Mark::Italic => m.italic = on,
@@ -179,19 +179,76 @@ fn apply(rich: &Rich, range: &Range<usize>, mark: Mark, on: bool) -> Option<Stri
         }
     }
     let text = write(&rich);
-    let back = read(&text);
-    let same = back.chars.len() == rich.chars.len()
-        && back.chars.iter().zip(&rich.chars).all(|(a, b)| {
-            let mut want = b.marks;
-            if a.c.is_whitespace() {
-                // Edge spaces lose emphasis by design.
-                want.bold = a.marks.bold;
-                want.italic = a.marks.italic;
-                want.strike = a.marks.strike;
-            }
-            a.c == b.c && a.marks == want && a.link.is_some() == b.link.is_some()
-        });
-    same.then_some(text)
+    reads_as(&read(&text), &rich, 0..0).then_some(text)
+}
+
+/// `back` has `want`'s characters and formatting; outside `exact` (char indices), spaces may
+/// lose emphasis (they do at a run's edges, by design).
+fn reads_as(back: &Rich, want: &Rich, exact: Range<usize>) -> bool {
+    back.chars.len() == want.chars.len()
+        && back
+            .chars
+            .iter()
+            .zip(&want.chars)
+            .enumerate()
+            .all(|(i, (a, b))| {
+                let mut want = b.marks;
+                if a.c.is_whitespace() && !exact.contains(&i) {
+                    want.bold = a.marks.bold;
+                    want.italic = a.marks.italic;
+                    want.strike = a.marks.strike;
+                }
+                a.c == b.c && a.marks == want && a.link.is_some() == b.link.is_some()
+            })
+}
+
+/// Type `text` at display offset `d` with exactly `marks` (with `marks.link`, inside the link
+/// that ends at `d`), leaving the rest of the line as it reads. Written as typed at the first
+/// spot among the hidden markers at `d` where that reads back right, else the line is
+/// rewritten. Returns the new source and the caret after the text; `None` when Markdown can't
+/// write it.
+pub fn insert(source: &str, d: usize, text: &str, marks: Marks) -> Option<(String, usize)> {
+    let rich = read(source);
+    let k = rich.offsets.iter().position(|&o| o >= d)?;
+    let left = k.checked_sub(1).map(|i| &rich.chars[i]);
+    let link = left.and_then(|c| c.link).filter(|_| marks.link);
+    let typed = Marks {
+        link: false,
+        mention: link.is_some() && left.is_some_and(|c| c.marks.mention),
+        ..marks
+    };
+    let mut want = rich.clone();
+    let n = text.chars().count();
+    want.chars.splice(
+        k..k,
+        text.chars().map(|c| Char {
+            c,
+            marks: typed,
+            link,
+            raw: false,
+        }),
+    );
+    let inline = Inline::parse(source);
+    let (a, b) = (
+        inline.to_source(d, Bias::Left),
+        inline.to_source(d, Bias::Right),
+    );
+    for s in a.min(b)..=a.max(b) {
+        if !source.is_char_boundary(s) {
+            continue;
+        }
+        let mut out = source.to_string();
+        out.insert_str(s, text);
+        if reads_as(&read(&out), &want, k..k + n) {
+            return Some((out, s + text.len()));
+        }
+    }
+    let out = write(&want);
+    if !reads_as(&read(&out), &want, k..k + n) {
+        return None;
+    }
+    let caret = Inline::parse(&out).to_source(d + text.len(), Bias::Left);
+    Some((out, caret))
 }
 
 /// The Markdown for `rich`.
@@ -465,6 +522,160 @@ mod tests {
     fn intraword_italic_uses_stars() {
         assert_eq!(on("testing", "est", Italic), "t*est*ing");
         assert_eq!(on("testing", "est", Bold), "t**est**ing");
+    }
+
+    /// Type `text` with `marks` right after the shown text `after` (first occurrence).
+    fn typed(source: &str, after: &str, text: &str, marks: Marks) -> (String, usize) {
+        let d = Inline::parse(source).display.find(after).expect("shown") + after.len();
+        insert(source, d, text, marks).expect("typed")
+    }
+
+    const PLAIN: Marks = Marks {
+        bold: false,
+        italic: false,
+        code: false,
+        strike: false,
+        link: false,
+        mention: false,
+    };
+
+    #[test]
+    fn plain_text_after_a_format_goes_outside_its_markers() {
+        assert_eq!(
+            typed("**bold**", "bold", " more", PLAIN),
+            ("**bold** more".into(), 13)
+        );
+        assert_eq!(
+            typed("~~gone~~", "gone", "x", PLAIN),
+            ("~~gone~~x".into(), 9)
+        );
+        assert_eq!(typed("`code`", "code", "x", PLAIN), ("`code`x".into(), 7));
+        assert_eq!(
+            typed("see [docs](https://x.y)", "docs", " now", PLAIN),
+            ("see [docs](https://x.y) now".into(), 27)
+        );
+        assert_eq!(
+            typed("**bold** tail", "bold", "x", PLAIN),
+            ("**bold**x tail".into(), 9)
+        );
+    }
+
+    #[test]
+    fn plain_text_right_after_underscore_italic_rewrites_it_with_stars() {
+        // `_it_x` wouldn't be italic at all: `_` can't close inside a word.
+        assert_eq!(typed("_it_", "it", "x", PLAIN), ("*it*x".into(), 5));
+    }
+
+    #[test]
+    fn plain_text_inside_a_format_splits_it() {
+        let bold = Marks {
+            bold: true,
+            ..PLAIN
+        };
+        assert_eq!(
+            typed("**bold**", "bo", "x", PLAIN),
+            ("**bo**x**ld**".into(), 7)
+        );
+        assert_eq!(typed("**bold**", "bo", " ", PLAIN).0, "**bo** **ld**");
+        let (s, _) = typed("[docs](https://x.y)", "do", "x", PLAIN);
+        assert_eq!(shape(&s).0, "doxcs");
+        assert_eq!(
+            read(&s).chars.iter().filter(|c| c.link.is_none()).count(),
+            1
+        );
+        // Keeping the format types inside it as before.
+        assert_eq!(typed("**bold**", "bo", "x", bold), ("**boxld**".into(), 5));
+    }
+
+    #[test]
+    fn stepping_out_of_the_inner_format_keeps_the_outer_one() {
+        let italic = Marks {
+            italic: true,
+            ..PLAIN
+        };
+        let (s, _) = typed("_a **b** c_", "a b", "x", italic);
+        let (text, marks) = shape(&s);
+        assert_eq!(text, "a bx c");
+        assert!(marks[3].italic && !marks[3].bold, "{s}");
+        assert!(marks[2].italic && marks[2].bold, "{s}");
+    }
+
+    /// Every caret spot of every sample, typing a letter and a space with no formatting and
+    /// with each single mark: the typed text gets exactly those marks, the rest reads as it
+    /// did, and typing on at the returned caret continues with the same marks.
+    #[test]
+    fn exhaustive_inserts_get_exactly_the_asked_marks() {
+        let samples = [
+            "this is **test** format",
+            "a _b_ **c** ~~d~~ `e` f",
+            "**bold _both_ bold** plain",
+            "see [the **docs**](https://x.y/(1)) now",
+            "_it_ and *it*",
+            r"esc \*x\* and ![i](a.png) end",
+        ];
+        let mut choices = vec![PLAIN];
+        for mark in Mark::ALL {
+            let mut m = PLAIN;
+            mark.set(&mut m, true);
+            choices.push(m);
+        }
+        let mut failures = Vec::new();
+        for sample in samples {
+            let (text, before) = shape(sample);
+            for d in (0..=text.len()).filter(|d| text.is_char_boundary(*d)) {
+                let k = text[..d].chars().count();
+                for marks in &choices {
+                    for typed in ["x", " "] {
+                        let Some((out, caret)) = insert(sample, d, typed, *marks) else {
+                            // Plain text can always be written, except inside an image.
+                            let image = text.find("![").is_some_and(|i| i < d && d < i + 11);
+                            if *marks == PLAIN && !image {
+                                failures.push(format!("refused {typed:?} at {d} in {sample:?}"));
+                            }
+                            continue;
+                        };
+                        let (got, after) = shape(&out);
+                        let want_text = format!("{}{typed}{}", &text[..d], &text[d..]);
+                        let mut want = before.clone();
+                        want.insert(k, *marks);
+                        let mut ok = got == want_text;
+                        for (i, (a, b)) in after.iter().zip(&want).enumerate() {
+                            let space = got.chars().nth(i).is_some_and(char::is_whitespace);
+                            let lenient = space && i != k;
+                            let (mut a, mut b) = (*a, *b);
+                            (a.link, b.link, a.mention, b.mention) = (false, false, false, false);
+                            if lenient {
+                                (a.bold, a.italic, a.strike) = (b.bold, b.italic, b.strike);
+                            }
+                            ok &= a == b;
+                        }
+                        let inline = Inline::parse(&out);
+                        ok &= inline.to_display(caret) == d + typed.len();
+                        let mut more = out.clone();
+                        more.insert(caret, 'y');
+                        let (_, cont) = shape(&more);
+                        let mut c = cont.get(k + 1).copied().unwrap_or_default();
+                        c.link = false;
+                        ok &=
+                            c == Marks {
+                                link: false,
+                                ..*marks
+                            } || typed == " ";
+                        if !ok {
+                            failures.push(format!(
+                                "{marks:?} {typed:?} at {d} in {sample:?} → {out:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} failures, e.g.:\n{}",
+            failures.len(),
+            failures[..failures.len().min(10)].join("\n")
+        );
     }
 
     #[test]

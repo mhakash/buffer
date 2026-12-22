@@ -411,7 +411,7 @@ impl BlockEditor {
         let at_edge = if step < 0 {
             input.at_start()
         } else {
-            input.at_end()
+            input.at_end() && !input.can_step_out()
         };
         if at_edge && self.doc.blocks[ix].kind == Kind::Table {
             cx.stop_propagation();
@@ -507,8 +507,15 @@ impl BlockEditor {
             "~~" => Mark::Strike,
             _ => Mark::Code,
         };
-        // A selection is reformatted as a whole (clean Markdown, nothing left over); a caret
-        // gets an empty pair to type into.
+        // A selection is reformatted as a whole (clean Markdown, nothing left over); a caret in
+        // the format types on without it, else gets an empty pair to type into.
+        let mut typing = self.input.read(cx).typing_marks();
+        if range.is_empty() && mark.get(&typing) {
+            mark.set(&mut typing, false);
+            self.input
+                .update(cx, |input, cx| input.set_typing_marks(typing, cx));
+            return;
+        }
         let (new, sel) = if range.is_empty() {
             model::toggle_mark(&text, range, marker)
         } else {

@@ -1,8 +1,8 @@
 //! The edited text: Markdown source plus a selection kept in display offsets (what the user
 //! sees and moves through). Edits go to the source; `caret_src` remembers exactly where the
 //! last one ended, so typing right after closing `**` isn't bold while typing at the end of
-//! bold text (after a click or arrow) is. Emits the kit's `InputEvent` so it slots in where a
-//! `TextareaState` was.
+//! bold text (after a click or arrow) is; there, → first steps out of the formatting (`typing`).
+//! Emits the kit's `InputEvent` so it slots in where a `TextareaState` was.
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -23,6 +23,7 @@ use gpui_kit::{
     UTF16Selection, Window, point, px, size,
 };
 
+use super::format;
 use super::inline::{self, Bias, Inline, Pads};
 
 /// Clipboard metadata prefix: the copied text's Markdown source.
@@ -59,6 +60,9 @@ pub struct RichTextState {
     reversed: bool,
     /// Exact source caret after an edit (dropped when the caret is moved).
     caret_src: Option<usize>,
+    /// Formatting the next typed text gets at source caret `.0` (→ stepped out of a format,
+    /// or ⌘B turned one off): good while the caret stays there.
+    typing: Option<(usize, inline::Marks)>,
     /// IME composition, display offsets.
     pub(super) marked: Option<Range<usize>>,
     /// Layout of the last frame, the display text it was made for, and the pads drawn around
@@ -139,6 +143,7 @@ impl RichTextState {
             sel: 0..0,
             reversed: false,
             caret_src: None,
+            typing: None,
             marked: None,
             layout: None,
             bounds: None,
@@ -222,6 +227,7 @@ impl RichTextState {
             range.end.min(self.source.len()),
         );
         self.caret_src = (start == end).then_some(start);
+        self.typing = None;
         self.reparse();
         self.sel = self.inline.to_display(start)..self.inline.to_display(end);
         self.reversed = false;
@@ -269,6 +275,78 @@ impl RichTextState {
         let (before, _) = inline::split(&self.source, range.start);
         let (_, after) = inline::split(&self.source, range.end);
         (before, after)
+    }
+
+    /// The formatting text typed at the caret gets (none with a selection).
+    pub fn typing_marks(&self) -> inline::Marks {
+        if !self.sel.is_empty() || self.plain {
+            return inline::Marks::default();
+        }
+        if let Some(marks) = self.pending_marks() {
+            return marks;
+        }
+        let mut probe = self.source.clone();
+        probe.insert(self.caret_source(), 'x');
+        Inline::parse(&probe)
+            .styles
+            .iter()
+            .find(|(r, _)| r.contains(&self.sel.start))
+            .map_or_else(Default::default, |(_, m)| *m)
+    }
+
+    /// Text typed next at the caret gets `marks` (until the caret moves).
+    pub fn set_typing_marks(&mut self, marks: inline::Marks, cx: &mut Context<Self>) {
+        if self.plain || !self.sel.is_empty() {
+            return;
+        }
+        let s = self.caret_source();
+        self.caret_src = Some(s);
+        self.typing = Some((s, marks));
+        cx.notify();
+    }
+
+    /// → would step out of formatting ending at the caret rather than move.
+    pub fn can_step_out(&self) -> bool {
+        self.step_out_marks().is_some()
+    }
+
+    /// What typing at the caret would get after → steps out of the formatting that ends there:
+    /// only what carries on past the caret. `None` when nothing ends there.
+    fn step_out_marks(&self) -> Option<inline::Marks> {
+        if self.plain || !self.sel.is_empty() || self.inline.revealed {
+            return None;
+        }
+        if self.pending_marks().is_some() {
+            return None;
+        }
+        let now = self.typing_marks();
+        let next = self.marks_at(self.sel.start);
+        let out = inline::Marks {
+            bold: now.bold && next.bold,
+            italic: now.italic && next.italic,
+            code: now.code && next.code,
+            strike: now.strike && next.strike,
+            link: now.link && next.link,
+            mention: now.mention && next.mention,
+        };
+        (out != now).then_some(out)
+    }
+
+    /// The typing override, while the caret is still where it was set.
+    fn pending_marks(&self) -> Option<inline::Marks> {
+        self.typing
+            .filter(|(s, _)| self.sel.is_empty() && self.caret_src == Some(*s))
+            .filter(|(s, _)| self.inline.to_display(*s) == self.sel.start)
+            .map(|(_, m)| m)
+    }
+
+    /// Formatting of the character at display offset `d`.
+    fn marks_at(&self, d: usize) -> inline::Marks {
+        self.inline
+            .styles
+            .iter()
+            .find(|(r, _)| r.contains(&d))
+            .map_or_else(Default::default, |(_, m)| *m)
     }
 
     /// (visual row of the caret, rows) in the last layout.
@@ -334,14 +412,21 @@ impl RichTextState {
         if self.plain && range.is_empty() && matches!(text, "}" | ")" | "]") {
             range.start -= closer_dedent(&self.source, range.start);
         }
+        let typing = self
+            .pending_marks()
+            .filter(|_| range == self.sel && !text.is_empty());
+        self.typing = None;
         let src = if range == self.sel {
             self.selected_range()
         } else {
-            self.inline.to_source_range(range)
+            self.inline.to_source_range(range.clone())
         };
         self.fresh = false;
         self.record(!text.is_empty() && !text.contains(char::is_whitespace));
-        let (mut source, at) = if text.is_empty() {
+        let typed = typing.and_then(|marks| format::insert(&self.source, range.start, text, marks));
+        let (mut source, at) = if let Some(done) = typed {
+            done
+        } else if text.is_empty() {
             inline::delete(&self.source, src)
         } else {
             let mut s = self.source.clone();
@@ -452,6 +537,7 @@ impl RichTextState {
         self.source.replace_range(range.clone(), text);
         let caret = range.start + text.len();
         self.caret_src = Some(caret);
+        self.typing = None;
         self.reparse();
         let d = self.inline.to_display(caret);
         self.sel = d..d;
@@ -482,14 +568,6 @@ impl RichTextState {
         }
         let at = self.position_of(self.sel.start)?;
         let sel = self.sel.clone();
-        let marks_at = |d: usize| {
-            self.inline
-                .styles
-                .iter()
-                .find(|(r, _)| r.contains(&d))
-                .map(|(_, m)| *m)
-                .unwrap_or_default()
-        };
         // Spaces don't carry emphasis at a run's edges, so they don't count (as when toggling).
         let display = self.display();
         let all = sel
@@ -497,7 +575,7 @@ impl RichTextState {
             .filter(|d| display.is_char_boundary(*d))
             .filter(|d| !display[*d..].starts_with(char::is_whitespace))
             .fold(None, |acc: Option<inline::Marks>, d| {
-                let m = marks_at(d);
+                let m = self.marks_at(d);
                 Some(acc.map_or(m, |a| inline::Marks {
                     bold: a.bold && m.bold,
                     italic: a.italic && m.italic,
@@ -556,6 +634,7 @@ impl RichTextState {
             .replace_range(span.open.start..span.close.end, &label);
         let caret = caret.clamp(span.open.end, span.close.start) - 1;
         self.caret_src = Some(caret);
+        self.typing = None;
         self.reparse();
         let d = self.inline.to_display(caret);
         self.sel = d..d;
@@ -579,6 +658,7 @@ impl RichTextState {
             return false;
         };
         self.caret_src = Some(end);
+        self.typing = None;
         self.reparse();
         let d = self.inline.to_display(end);
         self.sel = d..d;
@@ -989,6 +1069,11 @@ impl RichTextState {
     }
 
     pub(super) fn right(&mut self, _: &MoveRight, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(marks) = self.step_out_marks() {
+            self.set_typing_marks(marks, cx);
+            self.goal_x = None;
+            return;
+        }
         let d = if self.sel.is_empty() {
             self.next_char(self.sel.end)
         } else {
@@ -1180,6 +1265,7 @@ impl RichTextState {
                 text = inline::link_markdown(label, url);
             }
             self.last_edit = None;
+            self.typing = None;
             self.replace(None, &text, cx);
             self.last_edit = None;
         }

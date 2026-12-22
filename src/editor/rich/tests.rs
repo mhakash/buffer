@@ -1,4 +1,5 @@
-//! Mouse selection, replayed as real window events in a headless window.
+//! Mouse selection, replayed as real window events in a headless window; stepping out of
+//! formatting with → and typing on.
 //!
 //! A real window draws a new frame only when something asked for one (an entity it drew
 //! notified, or the window was refreshed). The kit's test helpers draw after every event,
@@ -14,6 +15,9 @@ use gpui_kit::{
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled, Subscription,
     TestAppContext, Window, WindowHandle, base::Root, div, point, px, size,
 };
+
+use gpui_kit::EntityInputHandler;
+use gpui_kit::component::input::MoveRight;
 
 use super::{RichText, RichTextState};
 
@@ -212,6 +216,28 @@ impl Ed {
     fn bar(&self) -> bool {
         self.bar_drawn.get()
     }
+
+    fn caret_at(&mut self, d: usize) {
+        self.with(|s, _, cx| s.move_to(d, cx));
+        self.frame();
+    }
+
+    fn right(&mut self) {
+        self.with(|s, window, cx| s.right(&MoveRight, window, cx));
+        self.frame();
+    }
+
+    /// Typed text, as the platform delivers it.
+    fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.with(|s, window, cx| s.replace_text_in_range(None, &c.to_string(), window, cx));
+        }
+        self.frame();
+    }
+
+    fn value(&mut self) -> String {
+        self.read(|s| s.value().to_string())
+    }
 }
 
 const TEXT: &str = "hello brave new world";
@@ -376,4 +402,112 @@ fn drag_over_a_link_shows_the_bar(cx: &mut TestAppContext) {
     assert!(ed.bar());
     let marks = ed.read(|s| s.format_bar().map(|(m, _)| m)).unwrap();
     assert!(marks.link);
+}
+
+#[gpui_kit::test]
+fn typing_at_the_end_of_bold_continues_it(cx: &mut TestAppContext) {
+    let mut ed = Ed::new(cx, "**bold**");
+    ed.caret_at(4);
+    assert!(ed.read(|s| s.typing_marks().bold));
+    ed.type_text("er");
+    assert_eq!(ed.value(), "**bolder**");
+}
+
+#[gpui_kit::test]
+fn right_at_the_end_of_bold_steps_out_of_it(cx: &mut TestAppContext) {
+    let mut ed = Ed::new(cx, "**bold**");
+    ed.caret_at(4);
+    assert!(ed.read(|s| s.can_step_out()));
+    ed.right();
+    assert_eq!(ed.sel(), 4..4, "the caret stays put on screen");
+    assert!(!ed.read(|s| s.typing_marks().bold));
+    assert!(
+        !ed.read(|s| s.can_step_out()),
+        "a second → moves on (to the next block at the end)"
+    );
+    ed.type_text(" plain");
+    assert_eq!(ed.value(), "**bold** plain");
+    assert_eq!(ed.sel(), 10..10);
+}
+
+#[gpui_kit::test]
+fn right_at_the_end_of_a_link_steps_out_of_it(cx: &mut TestAppContext) {
+    // Shown as "see docs".
+    let mut ed = Ed::new(cx, "see [docs](https://x.y)");
+    ed.caret_at(8);
+    ed.right();
+    ed.type_text(" and more");
+    assert_eq!(ed.value(), "see [docs](https://x.y) and more");
+}
+
+#[gpui_kit::test]
+fn right_before_following_text_steps_out_then_moves(cx: &mut TestAppContext) {
+    // Shown as "bold tail".
+    let mut ed = Ed::new(cx, "**bold** tail");
+    ed.caret_at(4);
+    ed.right();
+    assert_eq!(ed.sel(), 4..4);
+    ed.type_text("x");
+    assert_eq!(ed.value(), "**bold**x tail");
+    ed.caret_at(4);
+    ed.right();
+    ed.right();
+    assert_eq!(ed.sel(), 5..5, "already outside: → moves");
+}
+
+#[gpui_kit::test]
+fn right_inside_a_format_just_moves(cx: &mut TestAppContext) {
+    let mut ed = Ed::new(cx, "**bold**");
+    ed.caret_at(2);
+    assert!(!ed.read(|s| s.can_step_out()));
+    ed.right();
+    assert_eq!(ed.sel(), 3..3);
+}
+
+#[gpui_kit::test]
+fn moving_away_after_stepping_out_cancels_it(cx: &mut TestAppContext) {
+    let mut ed = Ed::new(cx, "**bold**");
+    ed.caret_at(4);
+    ed.right();
+    ed.caret_at(2);
+    ed.caret_at(4);
+    ed.type_text("er");
+    assert_eq!(ed.value(), "**bolder**");
+}
+
+#[gpui_kit::test]
+fn right_steps_out_of_the_inner_format_only(cx: &mut TestAppContext) {
+    // Shown as "a b c": italic throughout, "b" also bold.
+    let mut ed = Ed::new(cx, "_a **b** c_");
+    ed.caret_at(3);
+    ed.right();
+    let marks = ed.read(|s| s.typing_marks());
+    assert!(marks.italic && !marks.bold);
+    ed.type_text("x");
+    assert_eq!(ed.value(), "_a **b**x c_");
+}
+
+#[gpui_kit::test]
+fn turning_a_format_off_at_the_caret_types_without_it(cx: &mut TestAppContext) {
+    // What ⌘B does with a caret in bold text.
+    let mut ed = Ed::new(cx, "**bold**");
+    ed.caret_at(2);
+    ed.with(|s, _, cx| {
+        let mut marks = s.typing_marks();
+        assert!(marks.bold);
+        marks.bold = false;
+        s.set_typing_marks(marks, cx);
+    });
+    ed.type_text("xy");
+    assert_eq!(ed.value(), "**bo**xy**ld**");
+}
+
+#[gpui_kit::test]
+fn code_blocks_have_nothing_to_step_out_of(cx: &mut TestAppContext) {
+    let mut ed = Ed::new(cx, "**x**");
+    ed.with(|s, _, cx| s.set_plain(true, cx));
+    ed.caret_at(4);
+    assert!(!ed.read(|s| s.can_step_out()));
+    ed.right();
+    assert_eq!(ed.sel(), 5..5);
 }
