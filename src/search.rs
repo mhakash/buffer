@@ -13,6 +13,8 @@ use crate::{
         model::{Kind, parse},
     },
     notes::{NoteId, NoteStore, mentions::slug, split},
+    pages::LabTool,
+    storage,
     tasks::{Id as TaskId, TaskStore},
 };
 
@@ -27,6 +29,8 @@ pub const EXCERPT_CHARS: usize = 280;
 pub enum Source {
     Note(NoteId),
     Task(TaskId),
+    /// A tool on the Labs page.
+    Lab(LabTool),
 }
 
 /// Which kinds of item a search covers.
@@ -77,6 +81,33 @@ pub enum Body {
     File(PathBuf),
     /// Already in memory (a task's notes).
     Text(String),
+    /// A plain-text file, every line as written (a Labs tool's text).
+    Plain(PathBuf),
+}
+
+impl Body {
+    fn read(&self) -> String {
+        match self {
+            Body::File(path) | Body::Plain(path) => {
+                std::fs::read_to_string(path).unwrap_or_default()
+            }
+            Body::Text(text) => text.clone(),
+        }
+    }
+
+    /// The readable lines of `raw` (what [`Body::read`] gave).
+    fn lines(&self, raw: &str) -> Vec<(Option<Section>, String)> {
+        match self {
+            Body::File(_) => lines(split(raw).content),
+            Body::Text(_) => lines(raw),
+            Body::Plain(_) => raw
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(|l| (None, l.to_string()))
+                .collect(),
+        }
+    }
 }
 
 /// A heading a match sits under; opening the hit scrolls there.
@@ -107,7 +138,23 @@ pub struct Hit {
     pub matches: usize,
 }
 
-/// Notes and tasks to search, most recently edited first.
+/// A Labs tool as a searchable item: its name and keywords, and the text it saved in `file`.
+fn lab_doc(tool: LabTool, file: PathBuf) -> Doc {
+    let edited = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .map(DateTime::<Utc>::from)
+        .unwrap_or_default();
+    Doc {
+        source: Source::Lab(tool),
+        title: tool.label().into(),
+        trail: "Labs".into(),
+        edited,
+        meta: tool.keywords().into(),
+        body: Body::Plain(file),
+    }
+}
+
+/// Notes, tasks and Labs tools to search, most recently edited first.
 pub fn snapshot(notes: &NoteStore, tasks: &TaskStore) -> Vec<Doc> {
     let category = |id: TaskId| {
         tasks
@@ -136,6 +183,11 @@ pub fn snapshot(notes: &NoteStore, tasks: &TaskStore) -> Vec<Doc> {
             body: Body::Text(t.notes.clone()),
         }
     }));
+    docs.extend(
+        LabTool::ALL
+            .into_iter()
+            .map(|tool| lab_doc(tool, storage::path(tool.file()))),
+    );
     // Stable: notes before tasks edited at the same instant.
     docs.sort_by(|a, b| b.edited.cmp(&a.edited));
     docs
@@ -143,15 +195,9 @@ pub fn snapshot(notes: &NoteStore, tasks: &TaskStore) -> Vec<Doc> {
 
 /// The first `max` readable lines of a doc, for a preview without matches.
 pub fn opening(doc: &Doc, max: usize) -> Vec<Excerpt> {
-    let raw = match &doc.body {
-        Body::File(path) => std::fs::read_to_string(path).unwrap_or_default(),
-        Body::Text(text) => text.clone(),
-    };
-    let content = match doc.body {
-        Body::File(_) => split(&raw).content,
-        Body::Text(_) => raw.as_str(),
-    };
-    lines(content)
+    let raw = doc.body.read();
+    doc.body
+        .lines(&raw)
         .into_iter()
         .take(max)
         .map(|(section, line)| Excerpt {
@@ -194,24 +240,17 @@ fn match_doc(doc: &Doc, terms: &[String], phrase: &str) -> Option<(u32, Hit)> {
     let title_lower = doc.title.to_lowercase();
     let meta = doc.meta.to_lowercase();
     // Cheap pass first: a doc missing a term in title, meta and raw body is out.
-    let raw = match &doc.body {
-        Body::File(path) => std::fs::read_to_string(path).unwrap_or_default(),
-        Body::Text(text) => text.clone(),
-    };
+    let raw = doc.body.read();
     let raw_lower = raw.to_lowercase();
     if !terms.iter().all(|t| {
         title_lower.contains(t.as_str()) || meta.contains(t.as_str()) || raw_lower.contains(t)
     }) {
         return None;
     }
-    let content = match doc.body {
-        Body::File(_) => split(&raw).content,
-        Body::Text(_) => raw.as_str(),
-    };
     let mut excerpts = Vec::new();
     let mut matches = 0;
     let mut seen = vec![false; terms.len()];
-    for (section, line) in lines(content) {
+    for (section, line) in doc.body.lines(&raw) {
         let ranges = find_terms(&line, terms);
         if ranges.is_empty() {
             continue;
@@ -438,6 +477,43 @@ mod tests {
         assert_eq!(ex[0].section.as_ref().unwrap().slug, "bank");
         assert_eq!(ex[1].text, "SCB card link");
         assert_eq!(ex[1].section.as_ref().unwrap().text, "Cards");
+    }
+
+    #[test]
+    fn labs_are_found_by_name_keyword_and_text() {
+        let dir = std::env::temp_dir().join(format!("buffer-search-labs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = dir.join("scratch.txt");
+        std::fs::write(&scratch, "first line kept\nremember the milk\n").unwrap();
+        let docs = [
+            lab_doc(LabTool::Diagram, dir.join("missing.mmd")),
+            lab_doc(LabTool::Scratch, scratch),
+        ];
+        let sources = |q: &str, scope| -> Vec<Source> {
+            search(&docs, q, scope).iter().map(|h| h.source).collect()
+        };
+        assert_eq!(
+            sources("diag", Scope::All),
+            vec![Source::Lab(LabTool::Diagram)]
+        );
+        assert_eq!(
+            sources("mermaid", Scope::All),
+            vec![Source::Lab(LabTool::Diagram)]
+        );
+        // The first line of the text counts too (it isn't a title).
+        assert_eq!(
+            sources("kept", Scope::All),
+            vec![Source::Lab(LabTool::Scratch)]
+        );
+        let hits = search(&docs, "milk", Scope::All);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].source, Source::Lab(LabTool::Scratch));
+        assert_eq!(hits[0].trail, "Labs");
+        assert_eq!(hits[0].excerpts[0].text, "remember the milk");
+        // Only "All" covers them.
+        assert!(sources("diag", Scope::Notes).is_empty());
+        assert!(sources("diag", Scope::Tasks).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

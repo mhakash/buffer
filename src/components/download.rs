@@ -4,11 +4,22 @@
 
 use std::{io::Cursor, path::Path, sync::Arc};
 
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
     App, ClipboardItem, Image, ImageFormat, ImageSource, Resource, SMOOTH_SVG_SCALE_FACTOR,
     SvgRenderer,
 };
 use image::{DynamicImage, ImageFormat as Encoding, RgbaImage, codecs::jpeg::JpegEncoder};
+
+/// One menu item per file type `download` saves as.
+pub fn download_items(menu: PopupMenu, download: &Download) -> PopupMenu {
+    download.formats().iter().fold(menu, |menu, &format| {
+        let download = download.clone();
+        menu.item(
+            PopupMenuItem::new(format.label()).on_click(move |_, _, cx| download.save(format, cx)),
+        )
+    })
+}
 
 /// A file type an image downloads as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

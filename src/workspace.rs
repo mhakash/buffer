@@ -22,7 +22,7 @@ use crate::{
     actions::{
         CloseTab, CloseWindow, CopyLink, DuplicateTab, ExportSlides, GoBack, GoForward, NewNote,
         NewTab, NewTask, NewWorkspace, NextTab, OpenNote, Present, PreviousTab, Search, ShowBlocks,
-        ShowFocus, ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
+        ShowFocus, ShowLabs, ShowNotes, ShowSettings, ShowTasks, ToggleSidebar, ToggleTimer,
     },
     components::{fx, icon_button, lightbox},
     deeplink::{Link, Route},
@@ -30,9 +30,9 @@ use crate::{
     history::{History, Place},
     notes::{IndexChanged, NoteId, NoteStore},
     pages::{
-        BlocksPage, CloseSettings, DetailEvent, FocusPage, NoteSelected, NoteTree, NotesPage,
-        OpenTask, PANEL_MIN_W, Page, ResizeGhost, ResizePanel, SearchEvent, SearchPanel,
-        SettingsPage, SettingsSection, TaskDetail, TasksPage, TreeEvent,
+        BlocksPage, CloseSettings, DetailEvent, FocusPage, LabOpened, LabTool, LabsPage,
+        NoteSelected, NoteTree, NotesPage, OpenTask, PANEL_MIN_W, Page, ResizeGhost, ResizePanel,
+        SearchEvent, SearchPanel, SettingsPage, SettingsSection, TaskDetail, TasksPage, TreeEvent,
     },
     prefs, session,
     slides::view::{PresentEvent, Presenter},
@@ -72,6 +72,7 @@ pub struct Workspace {
     notes: Entity<NotesPage>,
     tree: Entity<NoteTree>,
     blocks: Entity<BlocksPage>,
+    labs: Entity<LabsPage>,
     settings: Entity<SettingsPage>,
     /// Settings shows as a modal over the page.
     settings_open: bool,
@@ -114,6 +115,7 @@ struct Content {
     notes: Entity<NotesPage>,
     tree: Entity<NoteTree>,
     blocks: Entity<BlocksPage>,
+    labs: Entity<LabsPage>,
     settings: Entity<SettingsPage>,
     search: Entity<SearchPanel>,
     detail: Entity<TaskDetail>,
@@ -130,6 +132,7 @@ impl Content {
         let notes = cx.new(|cx| NotesPage::new(store.clone(), window, cx));
         let tree = cx.new(|cx| NoteTree::new(&notes, cx));
         let blocks = cx.new(|cx| BlocksPage::new(window, cx));
+        let labs = cx.new(|cx| LabsPage::new(window, cx));
         let settings = cx.new(|cx| SettingsPage::new(store.clone(), window, cx));
         let note_store = notes.read(cx).store();
         let detail = cx.new(|cx| TaskDetail::new(store.clone(), note_store.clone(), window, cx));
@@ -153,6 +156,7 @@ impl Content {
                 this.open_task(e.0, window, cx)
             }),
             cx.subscribe(&notes, |this, _, _: &NoteSelected, cx| this.track(cx)),
+            cx.subscribe(&labs, |this, _, _: &LabOpened, cx| this.track(cx)),
             cx.subscribe_in(
                 &tree,
                 window,
@@ -201,6 +205,7 @@ impl Content {
             notes,
             tree,
             blocks,
+            labs,
             settings,
             search,
             detail,
@@ -258,6 +263,7 @@ impl Workspace {
                 }
             }),
             cx.on_app_quit(|this, cx| {
+                this.labs.update(cx, |labs, cx| labs.flush(cx));
                 this.save_session(cx);
                 async {}
             }),
@@ -279,6 +285,7 @@ impl Workspace {
             notes: content.notes,
             tree: content.tree,
             blocks: content.blocks,
+            labs: content.labs,
             settings: content.settings,
             settings_open: false,
             search: content.search,
@@ -307,6 +314,7 @@ impl Workspace {
         self.notes = content.notes;
         self.tree = content.tree;
         self.blocks = content.blocks;
+        self.labs = content.labs;
         self.settings = content.settings;
         self.search = content.search;
         self.search_open = false;
@@ -355,6 +363,7 @@ impl Workspace {
             note: self.notes.read(cx).selected(),
             expanded: self.tree.read(cx).expanded(),
             block: self.blocks.read(cx).selected(),
+            lab: self.labs.read(cx).selected().map(|t| t.key().to_string()),
             tabs: self.tab_places(cx),
             active_tab: self.active_tab,
         }
@@ -393,6 +402,8 @@ impl Workspace {
         if let Some(name) = &view.block {
             self.blocks.update(cx, |b, cx| b.restore(name, window, cx));
         }
+        let tool = view.lab.as_deref().and_then(LabTool::named);
+        self.labs.update(cx, |l, cx| l.restore(tool, cx));
         // Focuses the page; it also closes a full-page task, so the task opens after.
         self.navigate(page, window, cx);
         if let Some(id) = view.task
@@ -422,6 +433,9 @@ impl Workspace {
                 .active
                 .shows_task_detail()
                 .then(|| self.detail.read(cx).task_id())
+                .flatten(),
+            lab: (self.active == Page::Labs)
+                .then(|| self.labs.read(cx).selected())
                 .flatten(),
         }
     }
@@ -467,6 +481,9 @@ impl Workspace {
         if let Some(id) = place.note {
             self.notes.update(cx, |n, cx| n.revisit(id, window, cx));
         }
+        if place.page == Page::Labs {
+            self.labs.update(cx, |l, cx| l.open(place.lab, window, cx));
+        }
         match place.task {
             Some(id) => self.open_task(id, window, cx),
             None if place.page.shows_task_detail() && self.detail.read(cx).task_id().is_some() => {
@@ -504,13 +521,17 @@ impl Workspace {
             Route::Note { id, .. } => self.notes.read(cx).store().read(cx).exists(*id),
             Route::Task(id) => self.store.read(cx).task(*id).is_some(),
             Route::Block(name) => crate::blocks::find(name, cx).is_some(),
-            Route::Page(_) | Route::Settings(_) | Route::Search(_) => true,
+            Route::Page(_) | Route::Lab(_) | Route::Settings(_) | Route::Search(_) => true,
         };
         if !valid {
             return false;
         }
         match link.route {
-            Route::Page(page) => self.navigate(page, window, cx),
+            Route::Page(page) => self.show_page(page, window, cx),
+            Route::Lab(tool) => {
+                self.navigate(Page::Labs, window, cx);
+                self.labs.update(cx, |l, cx| l.open(Some(tool), window, cx));
+            }
             Route::Note { id, section } => {
                 self.navigate(Page::Notes, window, cx);
                 self.notes
@@ -633,6 +654,10 @@ impl Workspace {
                 task: Some(id),
                 ..Place::page(Page::Tasks)
             },
+            crate::search::Source::Lab(tool) => Place {
+                lab: Some(tool),
+                ..Place::page(Page::Labs)
+            },
         };
         if *new_tab {
             self.open_tab(place, History::default(), window, cx);
@@ -646,13 +671,28 @@ impl Workspace {
                     .update(cx, |n, cx| n.open_at(id, section, window, cx));
             }
             crate::search::Source::Task(id) => self.open_task(id, window, cx),
+            crate::search::Source::Lab(tool) => {
+                self.navigate(Page::Labs, window, cx);
+                self.labs.update(cx, |l, cx| l.open(Some(tool), window, cx));
+            }
         }
         cx.notify();
+    }
+
+    /// A page picked from the sidebar, a shortcut or a link: Labs shows its catalog.
+    fn show_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(page, window, cx);
+        if page == Page::Labs {
+            self.labs.update(cx, |l, cx| l.open(None, window, cx));
+        }
     }
 
     fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_open = false;
         self.search_open = false;
+        if self.active == Page::Labs && page != Page::Labs {
+            self.labs.update(cx, |labs, cx| labs.flush(cx));
+        }
         self.active = page;
         self.tree
             .update(cx, |t, cx| t.set_active(page == Page::Notes, cx));
@@ -748,6 +788,7 @@ impl Workspace {
             Page::Blocks => self
                 .blocks
                 .update(cx, |blocks, cx| blocks.focus(window, cx)),
+            Page::Labs => self.labs.update(cx, |labs, cx| labs.focus(window, cx)),
             Page::Focus => self.focus_handle.focus(window, cx),
         }
     }
@@ -758,6 +799,7 @@ impl Workspace {
             Page::Focus => self.focus.clone().into(),
             Page::Notes => self.notes.clone().into(),
             Page::Blocks => self.blocks.clone().into(),
+            Page::Labs => self.labs.clone().into(),
         }
     }
 
@@ -955,7 +997,7 @@ impl Workspace {
             suffix,
             theme,
         )
-        .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
+        .on_click(cx.listener(move |this, _, window, cx| this.show_page(page, window, cx)))
         .into_any_element()
     }
 
@@ -1290,6 +1332,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowBlocks, window, cx| {
                 this.navigate(Page::Blocks, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &ShowLabs, window, cx| {
+                    this.show_page(Page::Labs, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &CopyLink, window, cx| {
                 crate::deeplink::copy(&this.link_here(cx), window, cx)
             }))

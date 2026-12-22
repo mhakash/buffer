@@ -39,6 +39,23 @@ pub struct Prefs {
     /// The user's own instructions added to the slides prompt for AI (Settings → Prompts).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub slides_prompt: String,
+    /// Labs → Diagram: source only, preview only, or both side by side.
+    #[serde(default)]
+    pub diagram_lab_mode: DiagramLabMode,
+    /// Labs → Diagram: share of the width the source takes when both show, set by dragging the
+    /// handle between them.
+    #[serde(default = "diagram_lab_split")]
+    pub diagram_lab_split: f32,
+}
+
+/// What Labs → Diagram shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramLabMode {
+    Editor,
+    #[default]
+    Split,
+    Preview,
 }
 
 /// Time display format. File names and backup stamps always use 24-hour (sortable, unique).
@@ -94,6 +111,10 @@ fn sidebar_width() -> f32 {
     crate::workspace::SIDEBAR_DEFAULT_W
 }
 
+fn diagram_lab_split() -> f32 {
+    0.5
+}
+
 fn yes() -> bool {
     true
 }
@@ -110,6 +131,8 @@ impl Default for Prefs {
             diagram_theme: None,
             slide_theme: None,
             slides_prompt: String::new(),
+            diagram_lab_mode: DiagramLabMode::default(),
+            diagram_lab_split: diagram_lab_split(),
         }
     }
 }
@@ -133,6 +156,11 @@ pub fn set_detail_width(cx: &mut App, width: f32) {
 /// Live-updates the sidebar width while dragging; [`save`] persists it on drop.
 pub fn set_sidebar_width(cx: &mut App, width: f32) {
     cx.global_mut::<Prefs>().sidebar_width = width;
+}
+
+/// Live-updates the Diagram lab's split while dragging; [`save`] persists it on drop.
+pub fn set_diagram_lab_split(cx: &mut App, split: f32) {
+    cx.global_mut::<Prefs>().diagram_lab_split = split;
 }
 
 pub fn save(cx: &App) {
@@ -160,6 +188,8 @@ mod tests {
         assert!(!prefs.sidebar_hidden);
         assert_eq!(prefs.sidebar_width, crate::workspace::SIDEBAR_DEFAULT_W);
         assert_eq!(prefs.time_format, TimeFormat::H24);
+        assert_eq!(prefs.diagram_lab_mode, DiagramLabMode::Split);
+        assert_eq!(prefs.diagram_lab_split, 0.5);
     }
 
     #[test]

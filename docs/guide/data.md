@@ -19,7 +19,7 @@ Switching reloads every page; a running focus timer is dropped.
 no `path` = the app dir; `blocks_trusted` (omitted = false) lets custom blocks run their scripts.
 A missing file means just the default workspace.
 
-App-level `settings.json` = theme, live indicators on/off (`ambient`), detail-panel width, sidebar width, sidebar hidden, default diagram theme (`diagram_theme`: a merman theme id; absent = match app), default slide theme (`slide_theme`: a [slide theme](slides.md#themes) id; absent = App), your instructions for the slides prompt (`slides_prompt`; absent = none).
+App-level `settings.json` = theme, live indicators on/off (`ambient`), detail-panel width, sidebar width, sidebar hidden, default diagram theme (`diagram_theme`: a merman theme id; absent = match app), default slide theme (`slide_theme`: a [slide theme](slides.md#themes) id; absent = App), your instructions for the slides prompt (`slides_prompt`; absent = none), the Diagram lab's view (`diagram_lab_mode`: `editor`, `split` or `preview`) and split (`diagram_lab_split`: the source's share of the width).
 
 `session.json` = where you left off, restored at launch: window frame (position, size, full screen, maximized, display UUID; dropped if that display is gone or the frame no longer fits), active page, and per workspace id the open task (+ full page), task tab and category filter, open note, expanded note-tree rows, open block type, open tabs (page + note + task each) and the active one. Saved on window blur/close, quit and every 15 s; deleting it just resets the layout.
 
@@ -37,6 +37,7 @@ Settings → General → **Show in Finder** opens the active one.
 | `notes/<id>.md` | A note: title line, then Markdown. A line holding only `[Title](<id>.md)` is a sub-page block; sub-pages are ordered by these (sub-pages made before 0.35 get one at the end of their parent on first launch). A mention is `[@Title](<id>.md)` or `[@Title › Section](<id>.md#slug)` (slug = GitHub-style heading anchor, `-1`, `-2` for repeats; task notes use the same form); its label is rewritten to the current title and heading when the note or task opens, `[@Title](<id>.md#slug)` while that heading is missing |
 | `notes/<id>/` | Files uploaded to that note or made in it (linked from its content) |
 | `focus.json` | Focus length + log of finished focus sessions |
+| `labs/scratch.txt`, `labs/diagram.mmd` | The [Labs](labs.md) tools' text: the Scratch pad and the Diagram source (plain text; a file is removed when its text is emptied) |
 | `blocks/<name>/block.json` + script | A [custom block](custom-blocks.md) type |
 | `.cache/blocks/<key>.json` | Last output of each custom block (safe to delete) |
 

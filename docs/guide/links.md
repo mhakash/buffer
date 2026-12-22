@@ -19,7 +19,8 @@ A **Link copied** notice confirms it.
 
 | Link | Opens |
 |---|---|
-| `buffer://tasks` · `notes` · `blocks` · `focus` | That page |
+| `buffer://tasks` · `notes` · `blocks` · `labs` · `focus` | That page (`labs`: the catalog) |
+| `buffer://labs/diagram` · `labs/scratch` | That Labs tool |
 | `buffer://note/12` | Note 12 |
 | `buffer://note/12?section=setup` (or `#setup`) | Note 12 at the heading whose slug is `setup`, as in [mentions](notes.md#mentions); the top if the heading is gone |
 | `buffer://task/7` | Task 7, in the detail panel |

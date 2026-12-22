@@ -128,7 +128,7 @@ impl SearchPanel {
             let hits = self
                 .snapshot(cx)
                 .into_iter()
-                .filter(|d| scope.covers(d.source))
+                .filter(|d| scope.covers(d.source) && !matches!(d.source, Source::Lab(_)))
                 .take(RECENT)
                 .map(|d| Hit {
                     source: d.source,
@@ -254,6 +254,7 @@ fn icon(source: Source) -> IconName {
     match source {
         Source::Note(_) => IconName::FileText,
         Source::Task(_) => IconName::ListTodo,
+        Source::Lab(tool) => tool.icon(),
     }
 }
 
@@ -310,15 +311,17 @@ impl SearchPanel {
     fn render_row(&self, ix: usize, hit: &Hit, theme: &Theme, cx: &Context<Self>) -> AnyElement {
         let selected = ix == self.selected;
         let muted = theme.muted_foreground;
-        let edited = hit
-            .edited
-            .with_timezone(&Local)
-            .format("Edited %b %-d, %Y")
-            .to_string();
-        let trail = if hit.trail.is_empty() {
-            edited
-        } else {
-            format!("{} · {edited}", hit.trail)
+        // A Labs tool that never saved anything has no edit time.
+        let edited = (hit.edited.timestamp() > 0).then(|| {
+            hit.edited
+                .with_timezone(&Local)
+                .format("Edited %b %-d, %Y")
+                .to_string()
+        });
+        let trail = match edited {
+            Some(edited) if !hit.trail.is_empty() => format!("{} · {edited}", hit.trail),
+            Some(edited) => edited,
+            None => hit.trail.clone(),
         };
         let line = hit.excerpts.first().map(|e| {
             let (text, ranges) = search::clip(&e.text, &e.ranges, ROW_EXCERPT_CHARS);

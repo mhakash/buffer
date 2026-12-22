@@ -29,7 +29,10 @@ use crate::blocks::{
     self,
     model::{fence_type, parse_config},
 };
-use crate::components::{Download, Look, diagram_download, diagram_look, resolve_image};
+use crate::components::{
+    Download, Look, diagram_download, diagram_look, download_items, look_items, nudge,
+    resolve_image,
+};
 use crate::deeplink::{Link, Route};
 use crate::notes::mentions::sections;
 
@@ -397,31 +400,14 @@ impl BlockEditor {
         let default = Look::default(cx);
         let this = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            let pick = |look: Option<Look>| {
-                let this = this.clone();
-                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                    this.update(cx, |editor, cx| editor.set_diagram_look(id, look, cx))
-                        .ok();
-                }
-            };
-            let menu = menu
-                .item(
-                    PopupMenuItem::new(format!("Default · {}", default.name()))
-                        .checked(own.is_none())
-                        .on_click(pick(None)),
-                )
-                .separator();
-            Look::all()
-                .fold(menu, |menu, look| {
-                    menu.item(
-                        PopupMenuItem::new(look.name())
-                            .checked(own == Some(look))
-                            .on_click(pick(Some(look))),
-                    )
-                })
-                .min_w(px(180.))
-                .max_h(px(360.))
-                .scrollable(true)
+            let this = this.clone();
+            look_items(menu, own, default, move |look, _, cx| {
+                this.update(cx, |editor, cx| editor.set_diagram_look(id, look, cx))
+                    .ok();
+            })
+            .min_w(px(180.))
+            .max_h(px(360.))
+            .scrollable(true)
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -495,17 +481,6 @@ fn when_laid_out(
 /// its checked item once its items are measured, and asks for another frame from inside its
 /// render; GPUI drops that notify, so without this the scroll waited for the first hover and
 /// jumped the list under the pointer.
-fn nudge(menu: WeakEntity<PopupMenu>, frames: u8, window: &mut Window) {
-    if frames == 0 {
-        return;
-    }
-    window.on_next_frame(move |window, cx| {
-        if menu.update(cx, |_, cx| cx.notify()).is_ok() {
-            nudge(menu, frames - 1, window);
-        }
-    });
-}
-
 fn build(
     menu: PopupMenu,
     this: WeakEntity<BlockEditor>,
@@ -655,14 +630,4 @@ fn build(
     // Undoable with ⌘Z, like deleting text, so no confirmation.
     .item(item("Delete", IconName::Trash, BlockEditor::delete_range))
     .min_w(px(200.))
-}
-
-/// One item per file type `download` saves as.
-fn download_items(menu: PopupMenu, download: &Download) -> PopupMenu {
-    download.formats().iter().fold(menu, |menu, &format| {
-        let download = download.clone();
-        menu.item(
-            PopupMenuItem::new(format.label()).on_click(move |_, _, cx| download.save(format, cx)),
-        )
-    })
 }

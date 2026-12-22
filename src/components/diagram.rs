@@ -6,18 +6,20 @@
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
     sync::{Arc, LazyLock, Mutex},
 };
 
 use gpui_kit::component::{
     ActiveTheme, Theme,
+    menu::{PopupMenu, PopupMenuItem},
     text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast},
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, CursorStyle, Hsla, Image, ImageFormat, ImageSource, InteractiveElement,
-    IntoElement, ParentElement, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    StyledImage, TextSystem, Window, div, img, px,
+    AnyElement, App, ClickEvent, CursorStyle, Hsla, Image, ImageFormat, ImageSource,
+    InteractiveElement, IntoElement, ParentElement, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, StyledImage, TextSystem, Window, div, img, px,
 };
 
 use merman::theme::{
@@ -1136,6 +1138,91 @@ pub fn look_preview(look: Look, cx: &App) -> AnyElement {
             )
             .into_any_element(),
         Err(_) => card.bg(diagram_surface(theme)).into_any_element(),
+    }
+}
+
+/// Menu items for a diagram's look: the Settings default, then each built-in one, with `own`
+/// (the source's `%% theme:` line) checked. `pick` gets the choice (`None` = the default).
+pub fn look_items(
+    menu: PopupMenu,
+    own: Option<Look>,
+    default: Look,
+    pick: impl Fn(Option<Look>, &mut Window, &mut App) + 'static,
+) -> PopupMenu {
+    let pick = Rc::new(pick);
+    let on_pick = |look: Option<Look>| {
+        let pick = pick.clone();
+        move |_: &ClickEvent, window: &mut Window, cx: &mut App| pick(look, window, cx)
+    };
+    let menu = menu
+        .item(
+            PopupMenuItem::new(format!("Default · {}", default.name()))
+                .checked(own.is_none())
+                .on_click(on_pick(None)),
+        )
+        .separator();
+    Look::all().fold(menu, |menu, look| {
+        menu.item(
+            PopupMenuItem::new(look.name())
+                .checked(own == Some(look))
+                .on_click(on_pick(Some(look))),
+        )
+    })
+}
+
+/// The diagram drawn from `source` as a pane's content, the way a note draws it (its own
+/// `%% theme:` look, else the Settings one): at natural size on its card surface, centred when
+/// smaller than the pane and scrolling when larger; a click opens the full view. Empty source
+/// shows a quiet hint, invalid source the error. The flag says whether a diagram is shown.
+pub fn diagram_preview(source: &str, cx: &App) -> (AnyElement, bool) {
+    let theme = cx.theme();
+    let message = |text: String, color: Hsla| {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_5()
+            .text_sm()
+            .text_color(color)
+            .child(text)
+            .into_any_element()
+    };
+    if source.trim().is_empty() {
+        return (
+            message("Type Mermaid on the left".into(), theme.muted_foreground),
+            false,
+        );
+    }
+    match render_diagram(source, theme, Look::default(cx), cx.text_system().clone()) {
+        Ok(diagram) => {
+            let (w, h) = diagram.size;
+            let mut hasher = DefaultHasher::new();
+            source.hash(&mut hasher);
+            let shown = diagram.clone();
+            let view = div()
+                .id(("labs-diagram", hasher.finish()))
+                .size_full()
+                .bg(diagram.surface)
+                .overflow_scroll()
+                .child(
+                    div().min_w_full().min_h_full().flex().p_5().child(
+                        div()
+                            .id("labs-diagram-image")
+                            .flex_none()
+                            // Auto margins centre it, yet let it scroll from its start
+                            // when larger than the pane (`justify_center` would clip it).
+                            .m_auto()
+                            .w(px(w))
+                            .h(px(h))
+                            .cursor(CursorStyle::PointingHand)
+                            .child(img(diagram.image.clone()).size_full())
+                            .on_click(move |_, window, cx| open_diagram(&shown, window, cx)),
+                    ),
+                );
+            (view.into_any_element(), true)
+        }
+        Err(err) => (message(format!("Mermaid: {err}"), theme.danger), false),
     }
 }
 

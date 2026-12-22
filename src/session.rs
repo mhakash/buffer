@@ -71,6 +71,9 @@ pub struct View {
     /// Block type open on the Blocks page.
     #[serde(default)]
     pub block: Option<String>,
+    /// Tool open on the Labs page (`pages::LabTool::key`; none: the catalog).
+    #[serde(default)]
+    pub lab: Option<String>,
     /// Open tabs, when there's more than one (a tab on a page this version lacks is dropped).
     #[serde(
         default,
@@ -241,12 +244,18 @@ mod tests {
                 note: Some(9),
                 expanded: vec![1, 4],
                 block: Some("jira".into()),
+                lab: Some("scratch".into()),
                 tabs: vec![
                     Place::page(Page::Tasks),
                     Place {
                         page: Page::Notes,
                         note: Some(9),
                         task: None,
+                        lab: None,
+                    },
+                    Place {
+                        lab: Some(crate::pages::LabTool::Scratch),
+                        ..Place::page(Page::Labs)
                     },
                 ],
                 active_tab: 1,

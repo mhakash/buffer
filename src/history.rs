@@ -1,6 +1,10 @@
 //! Back / forward through the places a window showed, like a browser.
 
-use crate::{notes::NoteId, pages::Page, tasks};
+use crate::{
+    notes::NoteId,
+    pages::{LabTool, Page},
+    tasks,
+};
 
 /// Where a tab is, as back / forward and switching tabs return to it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -12,6 +16,9 @@ pub struct Place {
     /// The open task, on pages that show one.
     #[serde(default)]
     pub task: Option<tasks::Id>,
+    /// The tool open on the Labs page (none: the catalog).
+    #[serde(default)]
+    pub lab: Option<LabTool>,
 }
 
 impl Place {
@@ -20,6 +27,7 @@ impl Place {
             page,
             note: None,
             task: None,
+            lab: None,
         }
     }
 }
@@ -104,6 +112,26 @@ impl<T: Clone + PartialEq> History<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labs_tool_is_part_of_the_place() {
+        let catalog = Place::page(Page::Labs);
+        let tool = Place {
+            lab: Some(LabTool::Diagram),
+            ..catalog
+        };
+        assert_ne!(catalog, tool);
+        let mut h = History::default();
+        h.visit(catalog);
+        h.visit(tool);
+        assert_eq!(h.back(|_| true), Some(catalog));
+        assert_eq!(h.forward(|_| true), Some(tool));
+        // A place saved before tools existed has none.
+        let old: Place = serde_json::from_str(r#"{"page":"labs"}"#).unwrap();
+        assert_eq!(old, catalog);
+        let json = serde_json::to_string(&tool).unwrap();
+        assert_eq!(serde_json::from_str::<Place>(&json).unwrap(), tool);
+    }
 
     #[test]
     fn back_and_forward_like_a_browser() {

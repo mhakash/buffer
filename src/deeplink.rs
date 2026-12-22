@@ -3,10 +3,11 @@
 //!
 //! | Link | Opens |
 //! |---|---|
-//! | `buffer://tasks` · `notes` · `blocks` · `focus` | that page |
+//! | `buffer://tasks` · `notes` · `blocks` · `labs` · `focus` | that page (`labs`: the catalog) |
 //! | `buffer://note/12?section=setup` | note 12, scrolled to the heading with slug `setup` (`#setup` works too) |
 //! | `buffer://task/7` | task 7 |
 //! | `buffer://block/jira` | the Blocks page on block type `jira` |
+//! | `buffer://labs/diagram` | the Labs tool with that key (`diagram`, `scratch`) |
 //! | `buffer://settings/workspaces` | Settings on a section (`settings` alone: as left) |
 //! | `buffer://search?q=release` | search (⌘P) with that query |
 //!
@@ -23,7 +24,10 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::{App, ClipboardItem, Window};
 
 use crate::{
-    history::Place, notes::NoteId, pages::Page, pages::SettingsSection, tasks, workspaces,
+    history::Place,
+    notes::NoteId,
+    pages::{LabTool, Page, SettingsSection},
+    tasks, workspaces,
 };
 
 pub const SCHEME: &str = "buffer";
@@ -40,6 +44,8 @@ pub enum Route {
     Task(tasks::Id),
     /// A block type, by name.
     Block(String),
+    /// A Labs tool.
+    Lab(LabTool),
     /// Settings, on a section if given.
     Settings(Option<SettingsSection>),
     Search(String),
@@ -64,9 +70,10 @@ impl Link {
 
     /// The route of a tab's or history's place.
     pub fn of_place(place: Place) -> Route {
-        match (place.note, place.task) {
-            (Some(id), _) => Route::Note { id, section: None },
-            (_, Some(id)) => Route::Task(id),
+        match (place.note, place.task, place.lab) {
+            (Some(id), _, _) => Route::Note { id, section: None },
+            (_, Some(id), _) => Route::Task(id),
+            (_, _, Some(tool)) => Route::Lab(tool),
             _ => Route::Page(place.page),
         }
     }
@@ -112,6 +119,7 @@ impl Link {
             },
             ["task" | "tasks", n] => Route::Task(id(n)?),
             ["block" | "blocks", name] => Route::Block(name.to_string()),
+            ["lab" | "labs", key] => Route::Lab(LabTool::named(key)?),
             ["settings"] => Route::Settings(None),
             ["settings", section] => Route::Settings(Some(SettingsSection::from_key(section)?)),
             ["search"] => Route::Search(param("q").unwrap_or_default()),
@@ -137,6 +145,7 @@ impl Link {
             }
             Route::Task(id) => path = format!("task/{id}"),
             Route::Block(name) => path = format!("block/{}", encode(name)),
+            Route::Lab(tool) => path = format!("labs/{}", tool.key()),
             Route::Settings(None) => path.push_str("settings"),
             Route::Settings(Some(section)) => path = format!("settings/{}", section.key()),
             Route::Search(q) => {
@@ -163,14 +172,21 @@ fn page_key(page: Page) -> &'static str {
         Page::Tasks => "tasks",
         Page::Notes => "notes",
         Page::Blocks => "blocks",
+        Page::Labs => "labs",
         Page::Focus => "focus",
     }
 }
 
 fn page_named(name: &str) -> Option<Page> {
-    [Page::Tasks, Page::Notes, Page::Blocks, Page::Focus]
-        .into_iter()
-        .find(|p| page_key(*p).eq_ignore_ascii_case(name))
+    [
+        Page::Tasks,
+        Page::Notes,
+        Page::Blocks,
+        Page::Labs,
+        Page::Focus,
+    ]
+    .into_iter()
+    .find(|p| page_key(*p).eq_ignore_ascii_case(name))
 }
 
 /// Percent-encodes all but unreserved characters (RFC 3986).
@@ -297,6 +313,16 @@ mod tests {
     fn parses_routes() {
         assert_eq!(parse("buffer://tasks"), Some(Route::Page(Page::Tasks)));
         assert_eq!(parse("BUFFER://Focus/"), Some(Route::Page(Page::Focus)));
+        assert_eq!(parse("buffer://labs"), Some(Route::Page(Page::Labs)));
+        assert_eq!(
+            parse("buffer://labs/diagram"),
+            Some(Route::Lab(LabTool::Diagram))
+        );
+        assert_eq!(
+            parse("buffer://Labs/Scratch/"),
+            None,
+            "tool keys are lowercase"
+        );
         assert_eq!(parse("buffer:notes"), Some(Route::Page(Page::Notes)));
         assert_eq!(
             parse("buffer://note/12?section=set-up"),
@@ -344,6 +370,7 @@ mod tests {
             "buffer://note",
             "buffer://nowhere",
             "buffer://settings/nope",
+            "buffer://labs/nope",
             "buffer://task/7?workspace=x",
         ] {
             assert_eq!(Link::parse(url), None, "{url}");
@@ -373,6 +400,10 @@ mod tests {
                 workspace: None,
             },
             Link {
+                route: Route::Lab(LabTool::Scratch),
+                workspace: Some(1),
+            },
+            Link {
                 route: Route::Search("100% done".into()),
                 workspace: None,
             },
@@ -385,6 +416,14 @@ mod tests {
                 link.url()
             );
         }
+        assert_eq!(
+            Link {
+                route: Route::Lab(LabTool::Diagram),
+                workspace: None
+            }
+            .url(),
+            "buffer://labs/diagram"
+        );
         assert_eq!(
             Link {
                 route: Route::Note {

@@ -5,13 +5,13 @@
 | Keys | Action |
 |---|---|
 | ⌘N / ⌘⇧N | New task (focus composer) / new note |
-| ⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘, | Tasks / Notes / Blocks / Focus / Settings |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘, | Tasks / Notes / Blocks / Focus / Labs / Settings |
 | ⌘[ / ⌘] | Back / forward through the pages, notes and tasks you visited, like a browser (also the arrows next to the sidebar button, a mouse's back/forward buttons, View menu). A note comes back scrolled where you left it; places deleted since are skipped. Works while editing text too (it replaces the kit's outdent/indent there) |
 | ⌘T / ⌘⇧D / ⌘W | New tab (opens on Tasks) / duplicate the tab / close the tab (closes the window on the last tab). Also the title bar's **+**, a tab's ✕ or middle-click, and its right-click menu (**Duplicate tab**, **Close tab**, **Close other tabs**) |
 | ⌃Tab / ⌃⇧Tab, ⌘⇧] / ⌘⇧[ | Next / previous tab. Click a tab to switch |
 | ⌘-click a note in the sidebar | Open it in a new tab (also its **⋯** menu → **Open in new tab**) |
 | ⌘L | Copy a `buffer://` link to what the window shows ([Links](links.md)) |
-| ⌘P | Search notes and tasks ([Search](#search)); also **Search** at the top of the sidebar |
+| ⌘P | Search notes, tasks and Labs tools ([Search](#search)); also **Search** at the top of the sidebar |
 | ⌘⌥P | Present the open note as slides ([Slides](slides.md#while-presenting) has the keys while presenting: builds, overview, presenter view, laser, pen, …) |
 | ⌘\ | Hide/show the sidebar (also the button left of the title bar; drag its right edge to resize, width is remembered) |
 | ⌘⇧F | Start/pause focus timer |
@@ -27,7 +27,7 @@ Editor keys: [Notes → Block editor](notes.md#block-editor).
 
 ## Search
 
-⌘P (or **Search** in the sidebar) opens one search over notes and tasks. It matches titles, note
+⌘P (or **Search** in the sidebar) opens one search over notes, tasks and the [Labs](labs.md) tools (**All** only; the Notes and Tasks tabs leave them out). A tool matches by name, keywords (Diagram: mermaid, flowchart, …; Scratch: notepad, paste, …) and its saved text; Enter opens it, ⌘Enter in a new tab. It matches titles, note
 properties, task categories and the text of notes and task notes; every word you type must appear
 somewhere in an item. Title matches come first, then items with more matching lines, newest edit
 first. With nothing typed it lists recent items.

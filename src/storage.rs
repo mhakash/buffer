@@ -155,15 +155,21 @@ pub fn load_text(file: &str) -> String {
 
 /// Writes `text` atomically; empty text removes the file instead.
 pub fn save_text(file: &str, text: &str) -> anyhow::Result<()> {
+    save_text_at(&path(file), text)
+}
+
+/// [`save_text`] to a path resolved earlier with [`path`], for a write that may come after the
+/// active workspace changed (a debounced save flushed as its page goes away).
+pub fn save_text_at(path: &Path, text: &str) -> anyhow::Result<()> {
     if text.is_empty() {
-        return match fs::remove_file(path(file)) {
+        return match fs::remove_file(path) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => {
-                Err(err).with_context(|| format!("removing {file}"))
+                Err(err).with_context(|| format!("removing {}", path.display()))
             }
             _ => Ok(()),
         };
     }
-    write_atomic(&path(file), text.as_bytes())
+    write_atomic(path, text.as_bytes())
 }
 
 /// Removes a directory and everything in it; missing is fine.
@@ -233,4 +239,22 @@ fn quarantine(path: &Path) -> PathBuf {
         eprintln!("failed to back up {}: {err}", path.display());
     }
     backup
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_round_trips_and_empty_removes() {
+        let dir = std::env::temp_dir().join(format!("buffer-text-{}", std::process::id()));
+        let file = dir.join("labs").join("scratch.txt");
+        save_text_at(&file, "one\ntwo ✓").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo ✓");
+        save_text_at(&file, "").unwrap();
+        assert!(!file.exists());
+        // Already gone is fine.
+        save_text_at(&file, "").unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

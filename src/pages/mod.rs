@@ -1,5 +1,6 @@
 mod blocks;
 mod focus;
+mod labs;
 mod note_tree;
 mod notes;
 mod search;
@@ -11,6 +12,7 @@ use gpui_kit::assets::IconName;
 
 pub use blocks::BlocksPage;
 pub use focus::FocusPage;
+pub use labs::{LabOpened, LabsPage, Tool as LabTool};
 pub use note_tree::{NoteTree, ROW_H as TREE_ROW_H, TreeEvent};
 pub use notes::{NoteSelected, NotesPage};
 pub use search::{SearchEvent, SearchPanel};
@@ -28,12 +30,13 @@ pub enum Page {
     Tasks,
     Notes,
     Blocks,
+    Labs,
     Focus,
 }
 
 impl Page {
     /// Main pages, at the top of the sidebar.
-    pub const MAIN: [Page; 2] = [Page::Tasks, Page::Blocks];
+    pub const MAIN: [Page; 3] = [Page::Tasks, Page::Blocks, Page::Labs];
     /// Secondary pages, at the bottom of the sidebar.
     pub const FOOTER: [Page; 1] = [Page::Focus];
 
@@ -43,6 +46,7 @@ impl Page {
             Page::Focus => "Focus",
             Page::Notes => "Notes",
             Page::Blocks => "Blocks",
+            Page::Labs => "Labs",
         }
     }
 
@@ -52,12 +56,13 @@ impl Page {
             Page::Focus => IconName::Timer,
             Page::Notes => IconName::StickyNote,
             Page::Blocks => IconName::Blocks,
+            Page::Labs => IconName::FlaskConical,
         }
     }
 
     /// Fills the content area with its own panes and scrolling (no max-width wrapper).
     pub fn owns_panes(self) -> bool {
-        matches!(self, Page::Notes | Page::Blocks)
+        matches!(self, Page::Notes | Page::Blocks | Page::Labs)
     }
 
     /// The task detail panel can sit beside this page.
@@ -70,6 +75,7 @@ impl Page {
             Page::Tasks => crate::actions::keys("⌘1"),
             Page::Notes => crate::actions::keys("⌘2"),
             Page::Blocks => crate::actions::keys("⌘3"),
+            Page::Labs => crate::actions::keys("⌘5"),
             Page::Focus => crate::actions::keys("⌘4"),
         }
     }

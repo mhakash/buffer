@@ -1,5 +1,6 @@
 //! Thin wrappers over gpui-kit components that pin the app's look, plus visual effects.
 
+mod anchored_menu;
 mod assets;
 mod block_controls;
 mod chip;
@@ -17,13 +18,15 @@ mod outline;
 mod property;
 pub mod syntax;
 
+pub use anchored_menu::{AnchoredMenu, nudge};
 pub use assets::Assets;
 pub use block_controls::{BlockHost, preview_controls};
 pub use chip::{CONTROL, category_tag, chip, icon_button};
 pub use diagram::{
-    Look, diagram_download, diagram_look, diagram_png, look_preview, open_mermaid, set_diagram_look,
+    Look, diagram_download, diagram_look, diagram_png, diagram_preview, look_items, look_preview,
+    open_mermaid, set_diagram_look,
 };
-pub use download::Download;
+pub use download::{Download, download_items};
 pub use drag_scroll::DragScroll;
 pub use file_list::file_list;
 pub use markdown::{

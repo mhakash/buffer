@@ -74,6 +74,9 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Cached results, refresh intervals, timeouts and per-workspace trust
 - Secrets & config vault and keychain references for API tokens
 
+**Labs**
+- A catalog of small standalone tools, each opening over the whole area: **Diagram** (a live Mermaid viewer with themes, download and full view; editor, split or preview, drag the divider) and **Scratch** (a plain-text pad), each remembered per workspace; reachable from search and `buffer://labs/<tool>` links
+
 **Focus**
 - Pomodoro timer with breaks, chime and a session log; start it from anywhere with ⌘⇧F
 
@@ -126,6 +129,7 @@ More in [docs/development.md](docs/development.md).
 | [Notes](docs/guide/notes.md) | Notes, the block editor, files, Markdown extras |
 | [Slides](docs/guide/slides.md) | Presenting a note: slide syntax (builds, columns, images, directives), keys, presenter view, export, themes |
 | [Custom blocks](docs/guide/custom-blocks.md) | Writing block scripts, inputs, secrets & config |
+| [Labs](docs/guide/labs.md) | A catalog of small tools: Diagram, Scratch |
 | [Links](docs/guide/links.md) | `buffer://` links: copying, format, opening from elsewhere |
 | [Agents (MCP)](docs/guide/agents.md) | Connecting Cursor or Claude Code, what agents can do |
 | [Workspaces & data](docs/guide/data.md) | Workspaces, where files live, their formats |
