@@ -27,7 +27,7 @@ Editor keys: [Notes → Block editor](notes.md#block-editor).
 
 ## Search
 
-⌘P (or **Search** in the sidebar) opens one search over notes, tasks and the [Labs](labs.md) tools (**All** only; the Notes and Tasks tabs leave them out). A tool matches by name, keywords (Diagram: mermaid, flowchart, …; Scratch: notepad, paste, …) and its saved text; Enter opens it, ⌘Enter in a new tab. It matches titles, note
+⌘P (or **Search** in the sidebar) opens one search over notes, tasks and the [Labs](labs.md) tools (**All** only; the Notes and Tasks tabs leave them out). A tool matches by name, keywords (Diagram: mermaid, flowchart, …; Excalidraw: whiteboard, sketch, …; Scratch: notepad, paste, …) and its saved text; Enter opens it, ⌘Enter in a new tab. It matches titles, note
 properties, task categories and the text of notes and task notes; every word you type must appear
 somewhere in an item. Title matches come first, then items with more matching lines, newest edit
 first. With nothing typed it lists recent items.

@@ -7,6 +7,7 @@ mod blocks;
 mod components;
 mod deeplink;
 mod editor;
+mod excalidraw;
 mod files;
 mod focus;
 mod history;

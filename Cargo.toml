@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.59.1"
+version = "0.60.0"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -30,6 +30,10 @@ data-url = "0.3"
 # Mermaid diagrams in Markdown, rendered to SVG natively (no browser/Node). A port of Mermaid.js
 # (same layouts as GitHub). The defaults: every diagram type, SVG, and the Dagre/ELK/Cytoscape layouts.
 merman = "=0.12.5"
+# Labs → Excalidraw: drawings are turned into SVG and the visible part rasterized on a background
+# thread. The version and features GPUI already builds (it renders SVG with it), so nothing new
+# compiles; `resvg::usvg` parses, `resvg::tiny_skia` is the pixmap.
+resvg = { version = "=0.49.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 # Image downloads (convert to PNG/JPG/WebP; read what notes show): the version and codecs
 # GPUI already builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }

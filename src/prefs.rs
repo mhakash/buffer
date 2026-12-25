@@ -1,6 +1,8 @@
 //! User preferences (`settings.json`), held as a GPUI global. App-level (in `storage::app_dir`),
 //! so they stay the same across workspaces.
 
+use std::path::PathBuf;
+
 use chrono::{DateTime, Local};
 use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,29 @@ pub struct Prefs {
     /// handle between them.
     #[serde(default = "diagram_lab_split")]
     pub diagram_lab_split: f32,
+    /// Labs → Excalidraw: folders whose drawings are listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excalidraw_folders: Vec<PathBuf>,
+    /// Labs → Excalidraw: single drawings added (dropped or picked) outside those folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excalidraw_files: Vec<PathBuf>,
+    /// Labs → Excalidraw: the drawing open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excalidraw_open: Option<PathBuf>,
+    /// Labs → Excalidraw: light, dark, or as the app.
+    #[serde(default)]
+    pub excalidraw_theme: ExcalidrawTheme,
+}
+
+/// How Labs → Excalidraw draws: as the app (light or dark), or always one of them. Dark is
+/// Excalidraw's own dark mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExcalidrawTheme {
+    #[default]
+    App,
+    Light,
+    Dark,
 }
 
 /// What Labs → Diagram shows.
@@ -133,6 +158,10 @@ impl Default for Prefs {
             slides_prompt: String::new(),
             diagram_lab_mode: DiagramLabMode::default(),
             diagram_lab_split: diagram_lab_split(),
+            excalidraw_folders: Vec::new(),
+            excalidraw_files: Vec::new(),
+            excalidraw_open: None,
+            excalidraw_theme: ExcalidrawTheme::default(),
         }
     }
 }
@@ -190,6 +219,8 @@ mod tests {
         assert_eq!(prefs.time_format, TimeFormat::H24);
         assert_eq!(prefs.diagram_lab_mode, DiagramLabMode::Split);
         assert_eq!(prefs.diagram_lab_split, 0.5);
+        assert!(prefs.excalidraw_folders.is_empty());
+        assert_eq!(prefs.excalidraw_theme, ExcalidrawTheme::App);
     }
 
     #[test]

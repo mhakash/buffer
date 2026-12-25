@@ -52,6 +52,8 @@ API source of truth: `~/.cargo/registry/src/*/{gpui-pre-0.3.15,gpui-base-0.12.0,
 | Trackpad pinch / ⌘-scroll zoom | `.on_pinch` (`PinchEvent.delta`, macOS `magnifyWithEvent`) and `.on_scroll` with `modifiers.platform\|control`; see `components/lightbox.rs` |
 | An image's natural size before layout | `window.use_asset::<ImgResourceLoader>` / `Image::use_render_image` → `RenderImage::size(0)` in device px; SVG ones are 2× (`render_size` is private), see `lightbox::natural_size` |
 | Rendering a view to an image or file (export) | GPUI can't: `render_to_image` is test-support only. Lay out yourself (`slides/export/`); SVG → PNG works via `cx.svg_renderer()` (`components::diagram_png`) |
+| Drawing a big vector scene with pan/zoom | `Path`s are binned in absolute window pixels (no reuse when panning) and stroked by tiny-skia per build: rasterize the visible part on a background thread instead (`resvg::render` with a transform into a `tiny_skia::Pixmap` → BGRA straight alpha → `RenderImage::new([image::Frame])`) and `paint_image` the last one moved/scaled meanwhile; `window.drop_image` each replaced one or the atlas grows (`pages/labs/excalidraw.rs`) |
+| resvg slow on big viewports | every SVG `<image>` gets a pixmap-sized layer, raster images are decoded on each render, isolated groups (clip, opacity) get a layer up to 5× the pixmap: traverse the tree yourself (`excalidraw::Drawing::draw`), avoid clip paths. `resvg::render_node` positions a node at its bounds' origin (pre-translate back) and draws nothing for a zero-area bbox (a horizontal line), so hand it whole groups |
 | Focus after page switch | `Workspace::navigate` must focus something rendered (composer or workspace handle) or actions stop dispatching |
 
 ## Windows

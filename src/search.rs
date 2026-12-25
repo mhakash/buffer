@@ -138,10 +138,12 @@ pub struct Hit {
     pub matches: usize,
 }
 
-/// A Labs tool as a searchable item: its name and keywords, and the text it saved in `file`.
-fn lab_doc(tool: LabTool, file: PathBuf) -> Doc {
-    let edited = std::fs::metadata(&file)
-        .and_then(|m| m.modified())
+/// A Labs tool as a searchable item: its name and keywords, and the text it saved in `file`
+/// (none: name and keywords only).
+fn lab_doc(tool: LabTool, file: Option<PathBuf>) -> Doc {
+    let edited = file
+        .as_ref()
+        .and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok())
         .map(DateTime::<Utc>::from)
         .unwrap_or_default();
     Doc {
@@ -150,7 +152,10 @@ fn lab_doc(tool: LabTool, file: PathBuf) -> Doc {
         trail: "Labs".into(),
         edited,
         meta: tool.keywords().into(),
-        body: Body::Plain(file),
+        body: match file {
+            Some(file) => Body::Plain(file),
+            None => Body::Text(String::new()),
+        },
     }
 }
 
@@ -186,7 +191,7 @@ pub fn snapshot(notes: &NoteStore, tasks: &TaskStore) -> Vec<Doc> {
     docs.extend(
         LabTool::ALL
             .into_iter()
-            .map(|tool| lab_doc(tool, storage::path(tool.file()))),
+            .map(|tool| lab_doc(tool, tool.file().map(storage::path))),
     );
     // Stable: notes before tasks edited at the same instant.
     docs.sort_by(|a, b| b.edited.cmp(&a.edited));
@@ -486,8 +491,8 @@ mod tests {
         let scratch = dir.join("scratch.txt");
         std::fs::write(&scratch, "first line kept\nremember the milk\n").unwrap();
         let docs = [
-            lab_doc(LabTool::Diagram, dir.join("missing.mmd")),
-            lab_doc(LabTool::Scratch, scratch),
+            lab_doc(LabTool::Diagram, Some(dir.join("missing.mmd"))),
+            lab_doc(LabTool::Scratch, Some(scratch)),
         ];
         let sources = |q: &str, scope| -> Vec<Source> {
             search(&docs, q, scope).iter().map(|h| h.source).collect()

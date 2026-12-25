@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "buffer"
-version = "0.59.1"
+version = "0.60.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -864,6 +864,7 @@ dependencies = [
  "krilla",
  "merman",
  "pulldown-cmark",
+ "resvg",
  "serde",
  "serde_json",
  "syntect",

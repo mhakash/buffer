@@ -7,6 +7,7 @@
 //! after the last edit, and when the page is left or goes away). Search reads those files.
 
 mod diagram;
+mod excalidraw;
 mod scratch;
 
 use std::{path::PathBuf, time::Duration};
@@ -19,6 +20,7 @@ use gpui_kit::{
 
 use crate::storage;
 use diagram::DiagramView;
+use excalidraw::ExcalidrawView;
 use scratch::ScratchView;
 
 /// Width of a tool card in the catalog; cards wrap to the room there is.
@@ -32,15 +34,17 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 #[serde(rename_all = "lowercase")]
 pub enum Tool {
     Diagram,
+    Excalidraw,
     Scratch,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 2] = [Tool::Diagram, Tool::Scratch];
+    pub const ALL: [Tool; 3] = [Tool::Diagram, Tool::Excalidraw, Tool::Scratch];
 
     pub fn label(self) -> &'static str {
         match self {
             Tool::Diagram => "Diagram",
+            Tool::Excalidraw => "Excalidraw",
             Tool::Scratch => "Scratch",
         }
     }
@@ -48,6 +52,7 @@ impl Tool {
     pub fn icon(self) -> IconName {
         match self {
             Tool::Diagram => IconName::Workflow,
+            Tool::Excalidraw => IconName::Shapes,
             Tool::Scratch => IconName::NotepadText,
         }
     }
@@ -56,6 +61,7 @@ impl Tool {
     pub fn description(self) -> &'static str {
         match self {
             Tool::Diagram => "Draw and preview Mermaid diagrams",
+            Tool::Excalidraw => "Browse and view .excalidraw drawings",
             Tool::Scratch => "Plain text to paste, tidy and copy",
         }
     }
@@ -64,15 +70,17 @@ impl Tool {
     pub fn keywords(self) -> &'static str {
         match self {
             Tool::Diagram => "mermaid flowchart chart graph sequence viewer",
+            Tool::Excalidraw => "excalidraw whiteboard sketch drawing board viewer explorer",
             Tool::Scratch => "scratchpad notepad plain text paste clipboard",
         }
     }
 
-    /// The tool's text file, relative to the workspace.
-    pub fn file(self) -> &'static str {
+    /// The tool's text file, relative to the workspace (none: it keeps no text).
+    pub fn file(self) -> Option<&'static str> {
         match self {
-            Tool::Diagram => diagram::FILE,
-            Tool::Scratch => scratch::FILE,
+            Tool::Diagram => Some(diagram::FILE),
+            Tool::Excalidraw => None,
+            Tool::Scratch => Some(scratch::FILE),
         }
     }
 
@@ -80,6 +88,7 @@ impl Tool {
     pub fn key(self) -> &'static str {
         match self {
             Tool::Diagram => "diagram",
+            Tool::Excalidraw => "excalidraw",
             Tool::Scratch => "scratch",
         }
     }
@@ -137,6 +146,7 @@ pub struct LabsPage {
     /// The tool open (none: the catalog).
     tool: Option<Tool>,
     diagram: Entity<DiagramView>,
+    excalidraw: Entity<ExcalidrawView>,
     scratch: Entity<ScratchView>,
     focus_handle: FocusHandle,
 }
@@ -144,10 +154,12 @@ pub struct LabsPage {
 impl LabsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let diagram = cx.new(|cx| DiagramView::new(window, cx));
+        let excalidraw = cx.new(|cx| ExcalidrawView::new(window, cx));
         let scratch = cx.new(|cx| ScratchView::new(window, cx));
         Self {
             tool: None,
             diagram,
+            excalidraw,
             scratch,
             focus_handle: cx.focus_handle(),
         }
@@ -163,13 +175,21 @@ impl LabsPage {
     pub fn restore(&mut self, tool: Option<Tool>, cx: &mut Context<Self>) {
         if self.tool != tool {
             self.tool = tool;
+            self.shown(cx);
             cx.notify();
         }
+    }
+
+    /// Tells the Excalidraw explorer whether it is on screen (it watches files only then).
+    fn shown(&self, cx: &mut Context<Self>) {
+        let shown = self.tool == Some(Tool::Excalidraw);
+        self.excalidraw.update(cx, |e, cx| e.set_shown(shown, cx));
     }
 
     /// Opens `tool` (none: the catalog) and focuses it.
     pub fn open(&mut self, tool: Option<Tool>, window: &mut Window, cx: &mut Context<Self>) {
         self.tool = tool;
+        self.shown(cx);
         self.focus(window, cx);
         cx.emit(LabOpened);
         cx.notify();
@@ -179,6 +199,7 @@ impl LabsPage {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         match self.tool {
             Some(Tool::Diagram) => self.diagram.update(cx, |d, cx| d.focus(window, cx)),
+            Some(Tool::Excalidraw) => self.excalidraw.update(cx, |e, cx| e.focus(window, cx)),
             Some(Tool::Scratch) => self.scratch.update(cx, |s, cx| s.focus(window, cx)),
             None => self.focus_handle.focus(window, cx),
         }
@@ -187,6 +208,7 @@ impl LabsPage {
     /// Writes anything not saved yet (leaving the page, quitting, switching workspace).
     pub fn flush(&self, cx: &mut gpui_kit::App) {
         self.diagram.update(cx, |d, cx| d.flush(cx));
+        self.excalidraw.update(cx, |e, cx| e.set_shown(false, cx));
         self.scratch.update(cx, |s, cx| s.flush(cx));
     }
 
@@ -256,6 +278,10 @@ impl LabsPage {
             Tool::Diagram => (
                 self.diagram.clone().into_any_element(),
                 Some(self.diagram.update(cx, |d, cx| d.controls(cx))),
+            ),
+            Tool::Excalidraw => (
+                self.excalidraw.clone().into_any_element(),
+                Some(self.excalidraw.update(cx, |e, cx| e.controls(cx))),
             ),
             Tool::Scratch => (self.scratch.clone().into_any_element(), None),
         };
@@ -328,7 +354,7 @@ mod tests {
             assert_eq!(Tool::named(tool.key()), Some(tool));
             assert!(!tool.label().is_empty());
             assert!(!tool.description().is_empty());
-            assert!(tool.file().starts_with("labs/"));
+            assert!(tool.file().is_none_or(|f| f.starts_with("labs/")));
         }
         assert_eq!(Tool::named("nope"), None);
     }
