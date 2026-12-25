@@ -3,9 +3,11 @@
 //! (`crate::excalidraw`), panned and zoomed like Excalidraw. A drawing saved again on disk is
 //! redrawn in place.
 //!
-//! The canvas shows the last rasterized part of the drawing, moved and scaled to the current
-//! camera, and asks for a new one (on a background thread) whenever that doesn't cover the view
-//! at the current zoom; renders include a margin so small pans need none.
+//! The canvas paints a low-resolution base of the whole drawing and sharp tiles over it, each
+//! moved and scaled to the current camera; `tiles.rs` decides what to render next (on
+//! background threads, several at once), so panning and zooming never show blank space.
+
+mod tiles;
 
 use std::{
     cell::RefCell,
@@ -13,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use chrono::{DateTime, Datelike, Local};
@@ -28,15 +30,15 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Corners, CursorStyle, Entity, ExternalPaths,
     FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, PathPromptOptions, PinchEvent, Pixels, Render, RenderImage, ScrollDelta,
-    ScrollEvent, ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window,
-    assets::IconName, canvas, div, fill, point, prelude::*, px, rgb, size, uniform_list,
+    MouseMoveEvent, PathPromptOptions, PinchEvent, Pixels, Render, ScrollDelta, ScrollEvent,
+    ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window, assets::IconName, canvas,
+    div, fill, point, prelude::*, px, rgb, size, uniform_list,
 };
 
 use crate::{
     actions::SHOW_IN_FOLDER,
     components::{AnchoredMenu, CONTROL, Download, download_items, icon_button},
-    excalidraw::{self, Drawing, Rendered},
+    excalidraw::{self, Drawing},
     prefs::{self, ExcalidrawTheme},
 };
 
@@ -44,8 +46,6 @@ const LIST_W: f32 = 260.;
 const ROW_H: f32 = 30.;
 /// The canvas card's inner corner radius (its border is 1 px inside the 16 px card).
 const CANVAS_RADIUS: f32 = 15.;
-/// Extra room rendered around the view on each side, as a share of its size.
-const OVERSCAN: f64 = 0.15;
 const MIN_ZOOM: f64 = 0.02;
 const MAX_ZOOM: f64 = 30.;
 const ZOOM_STEP: f64 = 1.25;
@@ -105,28 +105,16 @@ impl Camera {
 #[derive(Default)]
 struct Canvas {
     drawing: Option<Arc<Drawing>>,
-    /// Bumped whenever `drawing` changes, so frames of an older one are redrawn.
-    generation: u64,
     camera: Camera,
     /// Last layout of the canvas, and the display's scale.
     bounds: Bounds<Pixels>,
     scale_factor: f32,
     /// Fit the drawing once the canvas has a size.
     fit_pending: bool,
-    /// The last render and the generation it shows.
-    frame: Option<(Rendered, u64)>,
-    /// Renders no longer shown, for the window to free.
-    stale: Vec<Arc<RenderImage>>,
-    rendering: bool,
-}
-
-/// A render the canvas wants: scene origin, device pixels per scene unit, size in device px.
-#[derive(Clone, Copy)]
-struct Want {
-    origin: (f64, f64),
-    scale: f64,
-    size: (u32, u32),
-    generation: u64,
+    /// What's rendered and what to render next.
+    tiles: tiles::Tiles,
+    /// A repaint is already scheduled for when the zoom settles.
+    wake_scheduled: bool,
 }
 
 impl Canvas {
@@ -148,48 +136,27 @@ impl Canvas {
         }
     }
 
-    /// The render to ask for, if the last one doesn't cover the view at this zoom.
-    fn want(&self) -> Option<Want> {
-        self.drawing.as_ref()?;
+    /// The scene in view and the device scale it's seen at.
+    fn view(&self) -> Option<tiles::View> {
         let (w, h) = self.size();
         if w <= 0. || h <= 0. {
             return None;
         }
         let cam = self.camera;
-        let dpr = self.scale_factor.max(1.) as f64;
-        let scale = cam.zoom * dpr;
-        if let Some((f, generation)) = &self.frame {
-            let same_scale = ((f.scale - scale) / scale).abs() < 1e-3;
-            let (fw, fh) = (f.size.0 as f64 / f.scale, f.size.1 as f64 / f.scale);
-            let covers = f.origin.0 <= cam.x + 1e-6
-                && f.origin.1 <= cam.y + 1e-6
-                && f.origin.0 + fw >= cam.x + w / cam.zoom - 1e-6
-                && f.origin.1 + fh >= cam.y + h / cam.zoom - 1e-6;
-            if *generation == self.generation && same_scale && covers {
-                return None;
-            }
-        }
-        let margin = OVERSCAN;
-        let (mw, mh) = (w * margin, h * margin);
-        Some(Want {
-            origin: (cam.x - mw / cam.zoom, cam.y - mh / cam.zoom),
-            scale,
-            size: (
-                ((w + 2. * mw) * dpr).ceil() as u32,
-                ((h + 2. * mh) * dpr).ceil() as u32,
-            ),
-            generation: self.generation,
+        Some(tiles::View {
+            x: cam.x,
+            y: cam.y,
+            w: w / cam.zoom,
+            h: h / cam.zoom,
+            scale: cam.zoom * self.scale_factor.max(1.) as f64,
         })
     }
 
-    fn set_drawing(&mut self, drawing: Option<Arc<Drawing>>) {
+    /// Shows `drawing` (none: nothing). With `keep`, what shows now stays beneath until the new
+    /// drawing covers the view (the same file reloaded or redrawn in another theme).
+    fn set_drawing(&mut self, drawing: Option<Arc<Drawing>>, keep: bool) {
         self.drawing = drawing;
-        self.generation += 1;
-        if self.drawing.is_none()
-            && let Some((f, _)) = self.frame.take()
-        {
-            self.stale.push(f.image);
-        }
+        self.tiles.reset(keep && self.drawing.is_some());
     }
 }
 
@@ -432,7 +399,7 @@ impl ExcalidrawView {
                 prefs::update(cx, |p| p.excalidraw_open = Some(path.clone()));
             }
             let mut c = self.canvas.borrow_mut();
-            c.set_drawing(None);
+            c.set_drawing(None, false);
             c.fit_pending = true;
         }
         let modified = modified(&path);
@@ -479,7 +446,7 @@ impl ExcalidrawView {
                 doc.error = None;
                 doc.dark = dark;
                 let mut c = self.canvas.borrow_mut();
-                c.set_drawing(Some(Arc::new(drawing)));
+                c.set_drawing(Some(Arc::new(drawing)), true);
                 if c.fit_pending {
                     c.fit();
                 }
@@ -487,7 +454,7 @@ impl ExcalidrawView {
             Err(err) => {
                 doc.error = Some(format!("{err:#}"));
                 doc.file = None;
-                self.canvas.borrow_mut().set_drawing(None);
+                self.canvas.borrow_mut().set_drawing(None, false);
             }
         }
         cx.notify();
@@ -533,7 +500,7 @@ impl ExcalidrawView {
                 if let Ok(drawing) = drawing {
                     this.canvas
                         .borrow_mut()
-                        .set_drawing(Some(Arc::new(drawing)));
+                        .set_drawing(Some(Arc::new(drawing)), true);
                 }
                 cx.notify();
             })
@@ -991,7 +958,7 @@ impl ExcalidrawView {
             },
             move |bounds, weak, window, cx| {
                 let mut c = paint_state.borrow_mut();
-                for image in c.stale.drain(..) {
+                for image in c.tiles.stale.drain(..) {
                     window.drop_image(image).ok();
                 }
                 let radius = Corners::all(px(CANVAS_RADIUS));
@@ -1005,7 +972,7 @@ impl ExcalidrawView {
                     .unwrap_or(fallback);
                 window.paint_quad(fill(bounds, bg).corner_radii(radius));
                 let cam = c.camera;
-                if let Some((f, _)) = &c.frame {
+                for f in c.tiles.layers() {
                     let to_screen = cam.zoom / f.scale;
                     let x = bounds.origin.x + px(((f.origin.0 - cam.x) * cam.zoom) as f32);
                     let y = bounds.origin.y + px(((f.origin.1 - cam.y) * cam.zoom) as f32);
@@ -1016,16 +983,30 @@ impl ExcalidrawView {
                             px((f.size.1 as f64 * to_screen) as f32),
                         ),
                     );
-                    window
-                        .paint_image(bounds, image_bounds, radius, f.image.clone(), 0, false)
-                        .ok();
+                    // Off the canvas: GPUI skips it, but don't upload it either.
+                    if image_bounds.intersects(&bounds) {
+                        window
+                            .paint_image(bounds, image_bounds, radius, f.image.clone(), 0, false)
+                            .ok();
+                    }
                 }
-                if !c.rendering
-                    && let Some(want) = c.want()
-                {
-                    c.rendering = true;
+                let (Some(content), Some(view)) = (c.drawing.as_ref().map(|d| d.content), c.view())
+                else {
+                    return;
+                };
+                let (jobs, wake) = c.tiles.plan(view, content, Instant::now());
+                if !jobs.is_empty() {
+                    let weak = weak.clone();
                     cx.defer(move |cx| {
-                        weak.update(cx, |this, cx| this.render_frame(want, cx)).ok();
+                        weak.update(cx, |this, cx| this.run(jobs, cx)).ok();
+                    });
+                }
+                if let Some(after) = wake
+                    && !c.wake_scheduled
+                {
+                    c.wake_scheduled = true;
+                    cx.defer(move |cx| {
+                        weak.update(cx, |this, cx| this.wake_after(after, cx)).ok();
                     });
                 }
             },
@@ -1034,28 +1015,34 @@ impl ExcalidrawView {
         .into_any_element()
     }
 
-    /// Rasterizes `want` on a background thread, then shows it.
-    fn render_frame(&mut self, want: Want, cx: &mut Context<Self>) {
+    /// Runs renders on background threads; each result is shown as it lands.
+    fn run(&mut self, jobs: Vec<tiles::Job>, cx: &mut Context<Self>) {
         let Some(drawing) = self.canvas.borrow().drawing.clone() else {
-            self.canvas.borrow_mut().rendering = false;
             return;
         };
+        for job in jobs {
+            let drawing = drawing.clone();
+            cx.spawn(async move |this, cx| {
+                let rendered = cx
+                    .background_executor()
+                    .spawn(async move { job.run(&drawing) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.canvas.borrow_mut().tiles.done(job, rendered);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    /// Repaints once the zoom has had time to settle, so the new level gets rendered.
+    fn wake_after(&mut self, after: Duration, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let rendered = cx
-                .background_executor()
-                .spawn(async move { drawing.render(want.origin, want.scale, want.size) })
-                .await;
+            cx.background_executor().timer(after).await;
             this.update(cx, |this, cx| {
-                let mut c = this.canvas.borrow_mut();
-                c.rendering = false;
-                if let Some(rendered) = rendered
-                    && want.generation == c.generation
-                {
-                    if let Some((old, _)) = c.frame.replace((rendered, want.generation)) {
-                        c.stale.push(old.image);
-                    }
-                }
-                drop(c);
+                this.canvas.borrow_mut().wake_scheduled = false;
                 cx.notify();
             })
             .ok();
@@ -1435,41 +1422,21 @@ mod tests {
     }
 
     #[test]
-    fn a_render_is_wanted_only_when_the_view_is_not_covered() {
-        let file =
-            excalidraw::parse(br#"{"elements":[{"type":"rectangle","width":100,"height":100}]}"#)
-                .unwrap();
+    fn the_view_follows_the_camera_and_display() {
         let mut c = Canvas {
             scale_factor: 2.,
             bounds: Bounds::new(point(px(0.), px(0.)), size(px(400.), px(300.))),
+            camera: Camera {
+                x: 10.,
+                y: 20.,
+                zoom: 2.,
+            },
             ..Canvas::default()
         };
-        assert!(c.want().is_none(), "no drawing");
-        c.set_drawing(Some(Arc::new(Drawing::new(&file, false).unwrap())));
-        let want = c.want().unwrap();
-        assert_eq!(want.scale, 2.);
-        assert_eq!(
-            want.size,
-            (((400. * 1.3) * 2.) as u32, ((300. * 1.3) * 2.) as u32)
-        );
-        let drawing = c.drawing.clone().unwrap();
-        c.frame = Some((
-            drawing.render(want.origin, want.scale, want.size).unwrap(),
-            c.generation,
-        ));
-        assert!(c.want().is_none());
-        // A small pan stays inside the margin; a big one or a zoom doesn't.
-        c.camera.x += 20.;
-        assert!(c.want().is_none());
-        c.camera.x += 200.;
-        assert!(c.want().is_some());
-        c.camera.x -= 220.;
-        c.camera.zoom = 1.5;
-        assert!(c.want().is_some());
-        // A new drawing wants a new render.
-        c.camera.zoom = 1.;
-        c.set_drawing(Some(drawing));
-        assert!(c.want().is_some());
+        let v = c.view().unwrap();
+        assert_eq!((v.x, v.y, v.w, v.h, v.scale), (10., 20., 200., 150., 4.));
+        c.bounds.size.width = px(0.);
+        assert!(c.view().is_none());
     }
 
     #[test]
