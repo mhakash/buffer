@@ -126,6 +126,11 @@ impl NotesPage {
                             this.select(*id, window, cx);
                         }
                     }
+                    BlockEditorEvent::MoveToPage(id, markdown) => {
+                        this.store
+                            .update(cx, |s, cx| s.append_blocks(*id, markdown, cx));
+                        this.remember(cx);
+                    }
                 },
             ),
             cx.observe(&tasks, |_, _, cx| cx.notify()),

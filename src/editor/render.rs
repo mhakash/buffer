@@ -182,7 +182,10 @@ impl BlockEditor {
                 .px_1()
                 .gap_2()
                 .cursor_pointer()
-                .hover(|s| s.bg(theme.secondary))
+                .when(self.is_page_drop(id), |d| d.bg(theme.ring.opacity(0.18)))
+                .when(!self.is_page_drop(id), |d| {
+                    d.hover(|s| s.bg(theme.secondary))
+                })
                 .child(
                     Icon::new(IconName::FileText)
                         .small()

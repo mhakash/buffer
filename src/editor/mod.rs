@@ -87,6 +87,9 @@ pub enum BlockEditorEvent {
     NewPage(u64),
     /// A page block was clicked (or Enter on it while selected): open that note.
     OpenPage(u64),
+    /// Blocks were dropped onto page block `note` and left this body (after `Changed`): the
+    /// host adds their Markdown to the end of that note.
+    MoveToPage(u64, String),
 }
 
 #[derive(Clone, Copy)]
@@ -167,6 +170,9 @@ pub struct BlockEditor {
     /// While dragging images: the image row and position (0 = before its first image) they'd
     /// land at.
     side_drop: Option<(u64, usize)>,
+    /// While dragging blocks over the middle of a page block: its block id (they'd move into
+    /// that page).
+    page_drop: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -249,6 +255,7 @@ impl BlockEditor {
             image_bounds: Rc::default(),
             dragging_image: None,
             side_drop: None,
+            page_drop: None,
             _subscriptions: subscriptions,
         }
     }
@@ -694,6 +701,7 @@ impl Render for BlockEditor {
             self.dragging_image = None;
             self.drop_at = None;
             self.side_drop = None;
+            self.page_drop = None;
         }
         let theme = cx.theme().clone();
         let numbers = self.doc.numbers();

@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 
 use super::{
-    BlockEditor,
+    BlockEditor, BlockEditorEvent,
     model::{Block, Kind},
 };
 
@@ -171,12 +171,58 @@ impl BlockEditor {
         let inside = event.bounds.contains(&pos);
         // Over an image: land beside it.
         let side = inside.then(|| self.side_target(drag, pos)).flatten();
-        let at = (inside && side.is_none()).then(|| self.drop_index(pos.y));
-        if at != self.drop_at || side != self.side_drop {
+        let page = (inside && side.is_none())
+            .then(|| self.page_target(drag, pos.y))
+            .flatten();
+        let at = (inside && side.is_none() && page.is_none()).then(|| self.drop_index(pos.y));
+        if at != self.drop_at || side != self.side_drop || page != self.page_drop {
             self.drop_at = at;
             self.side_drop = side;
+            self.page_drop = page;
             cx.notify();
         }
+    }
+
+    /// The page block whose middle is under window `y`, unless it's among the dragged blocks
+    /// (its top and bottom edges still mean "before" and "after"). Notes only: task notes have
+    /// no pages.
+    fn page_target(&self, drag: &DraggedBlocks, y: Pixels) -> Option<u64> {
+        if !self.pages || drag.part.is_some() {
+            return None;
+        }
+        let rows = self.row_bounds.borrow();
+        let ix = rows.iter().position(|b| y >= b.top() && y < b.bottom())?;
+        let block = self.doc.blocks.get(ix)?;
+        let edge = rows[ix].size.height / 4.;
+        let middle = y >= rows[ix].top() + edge && y < rows[ix].bottom() - edge;
+        (matches!(block.kind, Kind::Page(_)) && middle && !drag.ids.contains(&block.id))
+            .then_some(block.id)
+    }
+
+    pub(super) fn is_page_drop(&self, id: u64) -> bool {
+        self.page_drop == Some(id)
+    }
+
+    /// Takes the blocks `ids` out of this body and hands them to page block `target`'s note.
+    fn move_into_page(
+        &mut self,
+        ids: &[u64],
+        target: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(range), Some(ix)) = (self.range_of_ids(ids), self.index_of(target)) else {
+            return;
+        };
+        let Kind::Page(note) = self.doc.blocks[ix].kind else {
+            return;
+        };
+        if range.contains(&ix) {
+            return;
+        }
+        let markdown = self.doc.range_markdown(range.clone());
+        self.delete_range(range, window, cx);
+        cx.emit(BlockEditorEvent::MoveToPage(note, markdown));
     }
 
     pub(super) fn on_drop_blocks(
@@ -187,10 +233,15 @@ impl BlockEditor {
     ) {
         let at = self.drop_at.take();
         let side = self.side_drop.take();
+        let page = self.page_drop.take();
         self.dragging = None;
         self.dragging_image = None;
         cx.notify();
         if drag.editor != cx.entity_id() {
+            return;
+        }
+        if let Some(target) = page {
+            self.move_into_page(&drag.ids, target, window, cx);
             return;
         }
         if let Some((target, pos)) = side {

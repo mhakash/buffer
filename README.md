@@ -61,7 +61,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Code blocks with syntax colors (also while typing and on slides), a language menu, Copy, and code-editor keys (auto-indent, Tab / ⇧Tab on lines)
 - Mermaid diagrams in the app's colors or any of 21 built-in themes (a default in Settings, or per diagram), images (both zoomable full-window and downloadable as PNG, JPG, WebP or SVG), YAML properties and a heading outline
 - Files live in the content: upload, link or create text files, or drop them from Finder
-- Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest)
+- Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest); drag blocks onto a page block to move them into it
 - `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page
 - Export a note as a PDF document: A4 pages, selectable text, clickable links, a bookmark per heading
 - One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks

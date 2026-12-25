@@ -791,6 +791,43 @@ impl NoteStore {
         self.changed_index(cx);
     }
 
+    /// Adds `markdown`'s blocks at the end of note `id` (blocks dragged onto its page block);
+    /// sub-pages among them move here.
+    pub fn append_blocks(&mut self, id: NoteId, markdown: &str, cx: &mut Context<Self>) {
+        match self.append(id, markdown) {
+            Some(true) => self.changed_index(cx),
+            Some(false) => {
+                self.save_soon(cx);
+                cx.notify();
+            }
+            None => {}
+        }
+    }
+
+    /// `append_blocks` without a window: `None` when nothing was added, else whether the
+    /// index changed.
+    fn append(&mut self, id: NoteId, markdown: &str) -> Option<bool> {
+        let mut pages = (Vec::new(), Vec::new());
+        let appended = self.edit_body(id, |doc| {
+            pages.0 = doc.page_ids();
+            let blocks = doc.adopt(parse(markdown).blocks);
+            if blocks.is_empty() {
+                return false;
+            }
+            doc.blocks.extend(blocks);
+            doc.tidy();
+            pages.1 = doc.page_ids();
+            true
+        });
+        if !appended {
+            return None;
+        }
+        if let Some(n) = self.note_mut(id) {
+            n.updated_at = Utc::now();
+        }
+        Some(self.follow_blocks(id, &pages.0, &pages.1))
+    }
+
     pub fn toggle_tag(&mut self, id: NoteId, tag: tasks::Id, cx: &mut Context<Self>) {
         self.edit_meta(id, cx, |n| {
             if let Some(ix) = n.tags.iter().position(|t| *t == tag) {
@@ -1161,6 +1198,27 @@ mod tests {
         s.empty_trash();
         assert!(s.note(2).is_none() && s.note(3).is_none());
         assert!(s.children(Some(4)).is_empty());
+    }
+
+    #[test]
+    fn blocks_dropped_on_a_page_go_to_its_end() {
+        let mut s = store(&[
+            (1, None, "# One\n\nkeep\n\n[Two](2.md)\n\n[Three](3.md)"),
+            (2, Some(1), "# Two\n\nfirst"),
+            (3, Some(1), "# Three"),
+        ]);
+        // Text and the page Three's block leave One (the editor's save), then land in Two.
+        edit(&mut s, 1, "# One\n\nkeep\n\n[Two](2.md)");
+        assert_eq!(s.append(2, "- moved\n\n[Three](3.md)"), Some(true));
+        assert_eq!(body(&s, 2), "# Two\n\nfirst\n\n- moved\n\n[Three](3.md)");
+        assert!(s.exists(3));
+        assert_eq!(s.parent(3), Some(2));
+        assert_eq!(s.children(Some(1)), vec![2]);
+        assert_eq!(s.children(Some(2)), vec![3]);
+        // Plain text: no index change; nothing to add: nothing written.
+        assert_eq!(s.append(3, "more"), Some(false));
+        assert_eq!(body(&s, 3), "# Three\n\nmore");
+        assert_eq!(s.append(3, ""), None);
     }
 
     #[test]
