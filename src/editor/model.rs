@@ -311,6 +311,30 @@ impl Doc {
         removed
     }
 
+    /// Removes the last run of blocks reading like `run` (page blocks: the same page, whatever
+    /// its title shows now); false when there is none.
+    pub fn remove_run(&mut self, run: &[Block]) -> bool {
+        let same = |a: &Block, b: &Block| {
+            a.kind == b.kind
+                && (matches!(a.kind, Kind::Page(_)) || (a.indent, &a.text) == (b.indent, &b.text))
+        };
+        let n = run.len();
+        if n == 0 || n > self.blocks.len() {
+            return false;
+        }
+        let Some(at) = (0..=self.blocks.len() - n).rev().find(|&at| {
+            self.blocks[at..at + n]
+                .iter()
+                .zip(run)
+                .all(|(a, b)| same(a, b))
+        }) else {
+            return false;
+        };
+        self.blocks.drain(at..at + n);
+        self.tidy();
+        true
+    }
+
     /// A page block for `id` at block index `at` (clamped).
     pub fn insert_page(&mut self, at: usize, id: u64, title: &str) {
         let block = self.block(Kind::Page(id), title);
@@ -911,6 +935,18 @@ pub fn toggle_mark(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_run_takes_the_last_match() {
+        let mut doc = parse("a\n\n- b\n\n[Old](4.md)\n\na\n\n- b\n\n[Renamed](4.md)\n\nc");
+        let run = parse("a\n\n- b\n\n[Old](4.md)").blocks;
+        assert!(doc.remove_run(&run));
+        assert_eq!(doc.to_markdown(), "a\n\n- b\n\n[Old](4.md)\n\nc");
+        assert!(doc.remove_run(&run));
+        assert_eq!(doc.to_markdown(), "c");
+        assert!(!doc.remove_run(&run));
+        assert!(!doc.remove_run(&[]));
+    }
 
     #[test]
     fn page_blocks_round_trip() {

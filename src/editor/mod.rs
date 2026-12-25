@@ -90,6 +90,9 @@ pub enum BlockEditorEvent {
     /// Blocks were dropped onto page block `note` and left this body (after `Changed`): the
     /// host adds their Markdown to the end of that note.
     MoveToPage(u64, String),
+    /// ⌘Z of a `MoveToPage` (before the `Changed` that puts the blocks back here): the host
+    /// removes that Markdown from the end of note `.0`.
+    TakeFromPage(u64, String),
 }
 
 #[derive(Clone, Copy)]
@@ -484,7 +487,10 @@ impl BlockEditor {
         } else {
             self.history.undo(&self.doc)
         };
-        if let Some(doc) = doc {
+        if let Some((doc, moved)) = doc {
+            if let Some(m) = moved.as_ref().filter(|_| !redo) {
+                cx.emit(BlockEditorEvent::TakeFromPage(m.note, m.markdown.clone()));
+            }
             self.doc = doc;
             self.active = None;
             self.slash = None;
@@ -492,6 +498,9 @@ impl BlockEditor {
             self.selection = None;
             self.focus_handle.focus(window, cx);
             self.changed(cx);
+            if let Some(m) = moved.filter(|_| redo) {
+                cx.emit(BlockEditorEvent::MoveToPage(m.note, m.markdown));
+            }
         }
     }
 

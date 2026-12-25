@@ -828,6 +828,38 @@ impl NoteStore {
         Some(self.follow_blocks(id, &pages.0, &pages.1))
     }
 
+    /// Undoes `append_blocks`: removes the last run of `markdown`'s blocks from note `id`
+    /// (left alone if they were edited there since). A sub-page among them is trashed here
+    /// until its block is saved back where it came from, which restores it there.
+    pub fn take_blocks(&mut self, id: NoteId, markdown: &str, cx: &mut Context<Self>) {
+        match self.take(id, markdown) {
+            Some(true) => self.changed_index(cx),
+            Some(false) => {
+                self.save_soon(cx);
+                cx.notify();
+            }
+            None => {}
+        }
+    }
+
+    /// `take_blocks` without a window, answered like `append`.
+    fn take(&mut self, id: NoteId, markdown: &str) -> Option<bool> {
+        let mut pages = (Vec::new(), Vec::new());
+        let taken = self.edit_body(id, |doc| {
+            pages.0 = doc.page_ids();
+            let taken = doc.remove_run(&parse(markdown).blocks);
+            pages.1 = doc.page_ids();
+            taken
+        });
+        if !taken {
+            return None;
+        }
+        if let Some(n) = self.note_mut(id) {
+            n.updated_at = Utc::now();
+        }
+        Some(self.follow_blocks(id, &pages.0, &pages.1))
+    }
+
     pub fn toggle_tag(&mut self, id: NoteId, tag: tasks::Id, cx: &mut Context<Self>) {
         self.edit_meta(id, cx, |n| {
             if let Some(ix) = n.tags.iter().position(|t| *t == tag) {
@@ -1219,6 +1251,32 @@ mod tests {
         assert_eq!(s.append(3, "more"), Some(false));
         assert_eq!(body(&s, 3), "# Three\n\nmore");
         assert_eq!(s.append(3, ""), None);
+    }
+
+    #[test]
+    fn undoing_a_drop_on_a_page_takes_the_blocks_back() {
+        let mut s = store(&[
+            (1, None, "# One\n\nkeep\n\n[Two](2.md)\n\n[Three](3.md)"),
+            (2, Some(1), "# Two\n\nfirst"),
+            (3, Some(1), "# Three"),
+        ]);
+        let moved = "- moved\n\n[Three](3.md)";
+        edit(&mut s, 1, "# One\n\nkeep\n\n[Two](2.md)");
+        s.append(2, moved);
+        // ⌘Z: out of Two first, then One's blocks come back (its save).
+        assert_eq!(s.take(2, moved), Some(true));
+        assert_eq!(body(&s, 2), "# Two\n\nfirst");
+        edit(
+            &mut s,
+            1,
+            "# One\n\nkeep\n\n[Two](2.md)\n\n- moved\n\n[Three](3.md)",
+        );
+        assert!(s.exists(3));
+        assert_eq!(s.parent(3), Some(1));
+        assert_eq!(s.children(Some(1)), vec![2, 3]);
+        assert!(s.children(Some(2)).is_empty());
+        // Edited in Two since: left there.
+        assert_eq!(s.take(2, "- gone"), None);
     }
 
     #[test]

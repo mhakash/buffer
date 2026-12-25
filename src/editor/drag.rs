@@ -222,6 +222,10 @@ impl BlockEditor {
         }
         let markdown = self.doc.range_markdown(range.clone());
         self.delete_range(range, window, cx);
+        self.history.mark_moved(super::history::Moved {
+            note,
+            markdown: markdown.clone(),
+        });
         cx.emit(BlockEditorEvent::MoveToPage(note, markdown));
     }
 
