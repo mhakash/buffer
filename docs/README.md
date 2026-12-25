@@ -14,7 +14,7 @@
 
 | You changed | Update |
 |---|---|
-| A new feature or a big change to one | One bullet in README **Features** (under its area) + details in the matching `guide/` page |
+| A new feature or a big change to one | Details in the matching `guide/` page; a short README **Features** bullet only if it's a headline capability |
 | Behaviour, a menu, a setting, a slash command | The matching `guide/` page only |
 | Slide syntax (anything `slides::parse` reads) | `guide/slides.md` + the AI prompt `src/slides/prompt.md` (its example deck is checked by `prompt_example_parses`) |
 | A keyboard shortcut | `guide/shortcuts.md` (app-wide) or the page's own key table (editor keys → `guide/notes.md`) |
@@ -28,7 +28,9 @@
 ## Writing rules
 
 - **README stays short.** Intro, features as one-line bullets, install, a few commands, links. No
-  tables of keys, file formats or edge cases there: those go in `guide/`.
+  tables of keys, file formats or edge cases there: those go in `guide/`. A feature bullet names
+  the capability in a few words (≈8): no option lists, counts, parentheticals or how-to; extend
+  an existing bullet before adding one.
 - **Each fact lives once.** Link to it (`[Notes](guide/notes.md#block-editor)`) instead of
   repeating it. When something changes, fix it where it lives and delete stale copies.
 - **Guide pages describe behaviour, not code.** Say what the user sees and does; module and

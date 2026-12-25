@@ -5,14 +5,16 @@
 <h1 align="center">Buffer</h1>
 
 <p align="center">
-  A calm, native macOS workspace for tasks, notes and focus, with Markdown blocks your own scripts fill.
+  A calm, native workspace for tasks, notes and slides, with Markdown blocks your own scripts fill.
 </p>
 
 ---
 
-Buffer is a personal desktop app for day-to-day work: a quick task list, Notion-style Markdown
-notes, a pomodoro timer and custom blocks that run your scripts and show their output right in
-a note. Everything is stored as plain JSON and Markdown in a folder you choose, so your data
+Buffer is a personal desktop app for day-to-day work on macOS and Windows: a quick task list,
+Notion-style Markdown notes you can present as slides or export to PDF, custom blocks that run
+your scripts and show their output right in a note, and Labs tools such as a Mermaid editor and
+an Excalidraw viewer. AI agents (Claude Code, Cursor, …) can work in it too, through its MCP
+server. Everything is stored as plain JSON and Markdown in a folder you choose, so your data
 stays readable and yours.
 
 It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Zed editor) via
@@ -22,77 +24,33 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
   <img src="docs/screenshots/tasks.png" alt="Tasks with the detail panel open">
 </p>
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/notes.png" alt="A note with sub-pages, a table and a custom block"></td>
-    <td><img src="docs/screenshots/diagram.png" alt="A note with a Mermaid diagram and nested checklists"></td>
-  </tr>
-  <tr>
-    <td align="center">Notes with sub-pages, tables and a custom block</td>
-    <td align="center">Mermaid diagrams and nested checklists</td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/blocks.png" alt="Custom block editor"></td>
-    <td><img src="docs/screenshots/focus.png" alt="Focus timer"></td>
-  </tr>
-  <tr>
-    <td align="center">Custom blocks run your own scripts</td>
-    <td align="center">Pomodoro focus timer</td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/tasks-light.png" alt="Tasks in the light theme"></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">Light theme</td>
-  </tr>
-</table>
-
 ## Features
 
 **Tasks**
-- Quick add with inline tokens: `#category`, `!high`, pasted links become labelled notes
-- To do, Follow up and Done tabs; drag to reorder; due dates and priorities
-- One-line header with today's progress and urgent count
-- Task details in a resizable side panel or as a full page, with rich notes
+- Quick add with `#category` and `!priority`
+- To do, Follow up and Done; due dates; drag to reorder
+- Details in a side panel or full page
 
 **Notes**
-- Notion-style block editor over plain Markdown: edit in place, drag blocks, slash menu, tables
-- Markdown mode in color, with list continuation and ⌘B/⌘I/⌘E/⌘K formatting keys; switching between it and rich text keeps your place
-- Code blocks with syntax colors (also while typing and on slides), a language menu, Copy, and code-editor keys (auto-indent, Tab / ⇧Tab on lines)
-- Mermaid diagrams in the app's colors or any of 21 built-in themes (a default in Settings, or per diagram), images (both zoomable full-window and downloadable as PNG, JPG, WebP or SVG), YAML properties and a heading outline
-- Files live in the content: upload, link or create text files, or drop them from Finder
-- Notion-style sub-pages: `/page` makes a page block, mirrored as a tree in the sidebar (drag to reorder or nest); drag blocks onto a page block to move them into it
-- `@` mentions of pages or their sections (in notes and task notes), with a "Mentioned in" backlinks list on the mentioned page
-- Export a note as a PDF document: A4 pages, selectable text, clickable links, a bookmark per heading
-- One search over notes and tasks (⌘P) that shows each matching line under its heading; tags shared with tasks
-- Present any note as slides (⌘⌥P): `---` or headings split slides; builds, columns, code walkthroughs, layouts and background images; presenter view with notes, next slide and timer; audience window for a second display or a call; laser and pen; 9 themes; export to PDF or PowerPoint
-- Copy a ready-made prompt that teaches any AI (Claude, ChatGPT, Cursor…) to write decks in this slide syntax
+- Notion-style block editor over plain Markdown
+- Sub-pages, `@` mentions and backlinks
+- Code, tables, Mermaid diagrams, images and files
+- Present as slides; export to PDF or PowerPoint
 
 **Custom blocks**
-- A ```` ```block name ```` fence runs your script (any language) and renders the Markdown it prints or returns
-- Interactive output: scripts can print inputs (text, number, toggle, dropdown, button) that re-run the block
-- Cached results, refresh intervals, timeouts and per-workspace trust
-- Secrets & config vault and keychain references for API tokens
+- Your scripts render live Markdown inside notes
+- Interactive inputs, caching and a secrets vault
 
 **Labs**
-- A catalog of small standalone tools, each opening over the whole area: **Diagram** (a live Mermaid viewer with themes, download and full view; editor, split or preview, drag the divider) **Excalidraw** (an explorer for `.excalidraw` files: add folders, view drawings natively in Excalidraw's own fonts with pan and zoom, full width, light or dark, live reload on save, download as SVG or PNG) and **Scratch** (a plain-text pad), each remembered per workspace; reachable from search and `buffer://labs/<tool>` links
+- Diagram, Excalidraw and Scratch tools
 
-**Focus**
-- Pomodoro timer with breaks, chime and a session log; start it from anywhere with ⌘⇧F
-
-**Links**
-- A `buffer://` link for every note, section, task and page: copy one with ⌘L or from a menu, open it from anywhere
-
-**Agents**
-- MCP server (`buffer mcp`): Cursor, Claude Code and other agents manage tasks, notes, files and custom blocks, live in the app
-
-**Workspaces & look**
-- Several workspaces, each a plain folder (a synced folder works too)
-- Picks up where you left off: window position and size, page, open task, note and tabs
-- Back and forward through pages, notes and tasks you visited (⌘[ ⌘], title-bar arrows, mouse buttons)
-- Tabs in the title bar: new (⌘T), duplicate (⌘⇧D), drag to reorder, ⌘-click a note to open it in a new tab; each tab keeps its own back/forward
-- Light and dark themes from a JSON palette, Reduce Motion respected
-- 12- or 24-hour time display everywhere times appear
+**Everywhere**
+- Search everything (⌘P)
+- Pomodoro focus timer
+- `buffer://` links to any note, task or section
+- MCP server for Cursor, Claude Code and other agents
+- Workspaces as plain folders, tabs, back/forward
+- Light and dark themes
 
 ## Requirements
 
