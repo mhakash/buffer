@@ -15,6 +15,7 @@ mod mcp;
 mod net;
 mod notes;
 mod pages;
+mod pick;
 mod prefs;
 mod search;
 mod session;

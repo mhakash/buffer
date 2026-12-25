@@ -1,6 +1,6 @@
 [package]
 name = "buffer"
-version = "0.60.2"
+version = "0.60.3"
 edition = "2024"
 description = "Desktop app for work tooling, built on GPUI"
 publish = false
@@ -50,6 +50,15 @@ crc32fast = "1"
 [dev-dependencies]
 # Same kit, plus its UI test support (headless windows, simulated input), for tests only.
 gpui-kit = { version = "=0.12.0", features = ["syntect", "test-support"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Open dialogs limited to some file types (`src/pick.rs`): `NSOpenPanel` with
+# `allowedContentTypes`. The versions and a subset of the features GPUI already builds.
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow", "block2", "objc2-uniform-type-identifiers"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTType"] }
 
 [target.'cfg(windows)'.dependencies]
 # The MCP socket: AF_UNIX sockets (Windows 10 1803+) with std's `UnixStream`/`UnixListener` API,

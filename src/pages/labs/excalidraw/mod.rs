@@ -30,9 +30,9 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Corners, CursorStyle, Entity, ExternalPaths,
     FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, PathPromptOptions, PinchEvent, Pixels, Render, ScrollDelta, ScrollEvent,
-    ScrollStrategy, Subscription, Task, UniformListScrollHandle, Window, assets::IconName, canvas,
-    div, fill, point, prelude::*, px, rgb, size, uniform_list,
+    MouseMoveEvent, PinchEvent, Pixels, Render, ScrollDelta, ScrollEvent, ScrollStrategy,
+    Subscription, Task, UniformListScrollHandle, Window, assets::IconName, canvas, div, fill,
+    point, prelude::*, px, rgb, size, uniform_list,
 };
 
 use crate::{
@@ -367,15 +367,16 @@ impl ExcalidrawView {
         }
     }
 
+    /// Asks for folders and `.excalidraw` files (other files can't be picked).
     fn pick(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: true,
-            prompt: Some("Add".into()),
-        });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = paths.await {
+            let pick = crate::pick::Pick {
+                extensions: &["excalidraw"],
+                folders: true,
+                multiple: true,
+                prompt: "Add".into(),
+            };
+            if let Some(paths) = crate::pick::paths(pick, cx).await {
                 this.update(cx, |this, cx| this.add_paths(paths, cx)).ok();
             }
         })
@@ -388,12 +389,31 @@ impl ExcalidrawView {
                 p.excalidraw_folders.remove(ix);
             }
         });
+        self.close_unlisted(cx);
         self.scan(cx);
     }
 
     fn remove_file(&mut self, path: &Path, cx: &mut Context<Self>) {
         prefs::update(cx, |p| p.excalidraw_files.retain(|f| f != path));
+        self.close_unlisted(cx);
         self.scan(cx);
+    }
+
+    /// Closes the open drawing if it left the list (its folder or file was removed).
+    fn close_unlisted(&mut self, cx: &mut Context<Self>) {
+        let p = prefs::get(cx);
+        let gone = self
+            .doc
+            .as_ref()
+            .is_some_and(|d| !listed(&p.excalidraw_folders, &p.excalidraw_files, &d.path));
+        if !gone {
+            return;
+        }
+        self.doc = None;
+        self.drag = None;
+        self.canvas.borrow_mut().set_drawing(None, false);
+        prefs::update(cx, |p| p.excalidraw_open = None);
+        cx.notify();
     }
 
     // ---- The open drawing ---------------------------------------------------------------
@@ -847,7 +867,8 @@ impl ExcalidrawView {
                     let selected = open.as_ref() == Some(&e.path);
                     let path = e.path.clone();
                     let group = format!("ex-row-{ix}");
-                    let remove = e.folder.is_none().then(|| {
+                    let removable = e.folder.is_none();
+                    let remove = removable.then(|| {
                         let path = e.path.clone();
                         h_flex()
                             .absolute()
@@ -872,7 +893,7 @@ impl ExcalidrawView {
                     });
                     h_flex()
                         .id(("ex-row", ix as u64))
-                        .group(group)
+                        .group(group.clone())
                         .relative()
                         .w_full()
                         .overflow_hidden()
@@ -908,6 +929,10 @@ impl ExcalidrawView {
                                 .flex_none()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
+                                // The remove button takes the date's place on hover.
+                                .when(removable, |d| {
+                                    d.group_hover(group.clone(), |s| s.opacity(0.))
+                                })
                                 .child(e.modified.map(short_date).unwrap_or_default()),
                         )
                         .children(remove)
@@ -1432,6 +1457,11 @@ fn entry(path: PathBuf, folder: Option<usize>, root: &Path) -> Entry {
     }
 }
 
+/// `path` is in the list: added itself, or inside an added folder.
+fn listed(folders: &[PathBuf], files: &[PathBuf], path: &Path) -> bool {
+    files.iter().any(|f| f == path) || folders.iter().any(|f| path.starts_with(f))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1490,6 +1520,24 @@ mod tests {
         assert_eq!((v.x, v.y, v.w, v.h, v.scale), (10., 20., 200., 150., 4.));
         c.bounds.size.width = px(0.);
         assert!(c.view().is_none());
+    }
+
+    #[test]
+    fn a_drawing_is_listed_by_its_folder_or_itself() {
+        let folders = [PathBuf::from("/d/Downloads")];
+        let files = [PathBuf::from("/x/one.excalidraw")];
+        assert!(listed(
+            &folders,
+            &files,
+            Path::new("/d/Downloads/sub/a.excalidraw")
+        ));
+        assert!(listed(&folders, &files, Path::new("/x/one.excalidraw")));
+        assert!(!listed(
+            &folders,
+            &files,
+            Path::new("/d/Downloads2/a.excalidraw")
+        ));
+        assert!(!listed(&[], &[], Path::new("/d/Downloads/a.excalidraw")));
     }
 
     #[test]
