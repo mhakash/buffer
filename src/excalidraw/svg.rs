@@ -64,6 +64,9 @@ struct Ctx<'a> {
     file: &'a File,
     /// Frames that exist, by id (children clip to them).
     frames: HashMap<&'a str, usize>,
+    /// Labels of arrows and lines, by the line's id: a number for the mask and the label's box
+    /// in scene units. Excalidraw leaves a gap in the line where its label sits.
+    labels: HashMap<&'a str, (usize, Rect)>,
     background: Rgba,
 }
 
@@ -122,11 +125,31 @@ pub fn build(file: &File, dark: bool) -> Svg {
         dark,
         file,
         frames: HashMap::new(),
+        labels: HashMap::new(),
         background: Rgba::WHITE,
     };
+    let mut lines = HashMap::new();
     for (i, e) in elements.iter().enumerate() {
         if e.is_frame() {
             ctx.frames.insert(e.id.as_str(), i);
+        }
+        if e.is_linear() {
+            lines.insert(e.id.as_str(), e);
+        }
+    }
+    for e in &elements {
+        let line = e.container_id.as_deref().and_then(|id| lines.get(id));
+        if let (Kind::Text, Some(line)) = (e.kind, line) {
+            if !e.text.trim().is_empty() && e.width > 0. && e.height > 0. {
+                let at = Rect {
+                    x: e.x,
+                    y: e.y,
+                    w: e.width,
+                    h: e.height,
+                };
+                let n = ctx.labels.len();
+                ctx.labels.insert(line.id.as_str(), (n, at));
+            }
         }
     }
     let content = elements
@@ -619,7 +642,14 @@ fn element(out: &mut String, e: &Element, ctx: &Ctx) {
             let ops = rough.ellipse([rx, ry], w, h);
             stroke_path(out, e, stroke, &path_data(&ops));
         }
-        Kind::Line | Kind::Arrow => linear(out, e, ctx, stroke, &mut rough),
+        Kind::Line | Kind::Arrow => match ctx.labels.get(e.id.as_str()) {
+            Some(&(n, label)) => {
+                gap(out, e, n, label);
+                linear(out, e, ctx, stroke, &mut rough);
+                out.push_str("</g>");
+            }
+            None => linear(out, e, ctx, stroke, &mut rough),
+        },
         Kind::Freedraw => freedraw(out, e, stroke),
         Kind::Text => text(out, e, stroke),
         Kind::Image => image(out, e, ctx),
@@ -702,6 +732,33 @@ fn elbow_segs(points: &[P]) -> Vec<Seg> {
         at = b;
     }
     segs
+}
+
+/// Opens a group masked to leave out `label` (scene units), like Excalidraw does under an arrow's
+/// label; the caller closes it.
+fn gap(out: &mut String, e: &Element, n: usize, label: Rect) {
+    // In the element's own units; wide enough for strokes and arrowheads.
+    let all = local_box(e).pad(e.stroke_width * 4. + 40.);
+    let cut = Rect {
+        x: label.x - e.x,
+        y: label.y - e.y,
+        ..label
+    };
+    let _ = write!(out, r#"<mask id="label-{n}" maskUnits="userSpaceOnUse""#);
+    rect_attrs(out, all);
+    out.push_str(r#"><rect"#);
+    rect_attrs(out, all);
+    out.push_str(r##" fill="#fff"/><rect"##);
+    rect_attrs(out, cut);
+    let _ = write!(out, r##" fill="#000"/></mask><g mask="url(#label-{n})">"##);
+}
+
+fn rect_attrs(out: &mut String, r: Rect) {
+    for (name, v) in [("x", r.x), ("y", r.y), ("width", r.w), ("height", r.h)] {
+        let _ = write!(out, r#" {name}=""#);
+        num(out, v);
+        out.push('"');
+    }
 }
 
 fn linear(out: &mut String, e: &Element, ctx: &Ctx, stroke: Option<Rgba>, rough: &mut Rough) {
@@ -924,14 +981,14 @@ fn freedraw(out: &mut String, e: &Element, stroke: Option<Rgba>) {
     out.push_str(r#"" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);
 }
 
-/// Font families to try for an Excalidraw font id, most faithful first. Excalidraw's own fonts
-/// are used when installed; otherwise a system font of the same kind.
+/// Font families for an Excalidraw font id: its own font (bundled), then system fonts for the
+/// characters it lacks, as a browser would.
 fn family(id: Option<u32>) -> &'static str {
     match id.unwrap_or(5) {
-        // Virgil, Excalifont: hand-drawn.
-        1 | 5 => "Excalifont, Virgil, 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', cursive",
-        // Cascadia, Comic Shanns: code.
-        3 | 8 => "'Comic Shanns', 'Cascadia Code', 'Cascadia Mono', Menlo, Consolas, monospace",
+        1 => "Virgil, Excalifont, 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', cursive",
+        5 => "Excalifont, Virgil, 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', cursive",
+        3 => "'Cascadia Code', 'Comic Shanns', Menlo, Consolas, monospace",
+        8 => "'Comic Shanns', 'Cascadia Code', Menlo, Consolas, monospace",
         7 => "'Lilita One', 'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif",
         6 => "Nunito, 'Helvetica Neue', Helvetica, 'Segoe UI', Arial, sans-serif",
         // Helvetica, Liberation Sans, others.
@@ -1114,6 +1171,23 @@ mod tests {
         assert_eq!(dark.background.hex(), "#121212");
         assert!(light.text.contains("#1e1e1e"));
         assert!(!dark.text.contains("#1e1e1e"));
+    }
+
+    #[test]
+    fn arrows_leave_a_gap_for_their_label() {
+        let file = crate::excalidraw::parse(
+            br#"{"elements":[
+            {"id":"a","type":"arrow","x":10,"y":10,"width":200,"height":0,"points":[[0,0],[200,0]]},
+            {"id":"t","type":"text","x":80,"y":0,"width":60,"height":20,"text":"go","containerId":"a"},
+            {"id":"b","type":"arrow","x":0,"y":100,"width":100,"height":0,"points":[[0,0],[100,0]]}
+        ]}"#,
+        )
+        .unwrap();
+        let t = build(&file, false).text;
+        assert_eq!(t.matches("<mask ").count(), 1);
+        // The label's box, in the arrow's own units.
+        assert!(t.contains(r##"<rect x="70" y="-10" width="60" height="20" fill="#000"/>"##));
+        assert!(t.contains(r#"<g mask="url(#label-0)">"#));
     }
 
     #[test]

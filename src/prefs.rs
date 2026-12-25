@@ -60,6 +60,9 @@ pub struct Prefs {
     /// Labs → Excalidraw: light, dark, or as the app.
     #[serde(default)]
     pub excalidraw_theme: ExcalidrawTheme,
+    /// Labs → Excalidraw: full width, the drawing list hidden.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub excalidraw_full: bool,
 }
 
 /// How Labs → Excalidraw draws: as the app (light or dark), or always one of them. Dark is
@@ -162,6 +165,7 @@ impl Default for Prefs {
             excalidraw_files: Vec::new(),
             excalidraw_open: None,
             excalidraw_theme: ExcalidrawTheme::default(),
+            excalidraw_full: false,
         }
     }
 }
@@ -221,6 +225,7 @@ mod tests {
         assert_eq!(prefs.diagram_lab_split, 0.5);
         assert!(prefs.excalidraw_folders.is_empty());
         assert_eq!(prefs.excalidraw_theme, ExcalidrawTheme::App);
+        assert!(!prefs.excalidraw_full);
     }
 
     #[test]

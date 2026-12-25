@@ -125,6 +125,18 @@ impl Canvas {
         )
     }
 
+    /// Takes the canvas's new layout, keeping the scene point at its center put (full width,
+    /// sidebars and window resizes shouldn't push the drawing aside).
+    fn resize(&mut self, bounds: Bounds<Pixels>) {
+        let (w0, h0) = self.size();
+        self.bounds = bounds;
+        let (w, h) = self.size();
+        if w0 > 0. && h0 > 0. {
+            self.camera.x += (w0 - w) / 2. / self.camera.zoom;
+            self.camera.y += (h0 - h) / 2. / self.camera.zoom;
+        }
+    }
+
     fn fit(&mut self) {
         let (w, h) = self.size();
         if let Some(d) = &self.drawing
@@ -203,6 +215,8 @@ pub struct ExcalidrawView {
     menu: Option<AnchoredMenu>,
     /// The tool is on screen: folders are rescanned and the file watched only then.
     shown: bool,
+    /// Full width hid the app's sidebar, so leaving it shows the sidebar again.
+    hid_sidebar: bool,
     ticks: u32,
     _scan: Option<Task<()>>,
     _poll: Task<()>,
@@ -256,6 +270,7 @@ impl ExcalidrawView {
             drag: None,
             menu: None,
             shown: false,
+            hid_sidebar: false,
             ticks: 0,
             _scan: None,
             _poll: poll,
@@ -637,6 +652,24 @@ impl ExcalidrawView {
         });
     }
 
+    /// Full width: hides the drawing list and the app's sidebar; leaving it shows them again
+    /// (the sidebar only if full width hid it).
+    fn toggle_full(&mut self, cx: &mut Context<Self>) {
+        let full = !prefs::get(cx).excalidraw_full;
+        let hide_sidebar = full && !prefs::get(cx).sidebar_hidden;
+        let show_sidebar = !full && self.hid_sidebar;
+        prefs::update(cx, |p| {
+            p.excalidraw_full = full;
+            if hide_sidebar {
+                p.sidebar_hidden = true;
+            } else if show_sidebar {
+                p.sidebar_hidden = false;
+            }
+        });
+        self.hid_sidebar = hide_sidebar;
+        cx.notify();
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
         if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
@@ -652,6 +685,7 @@ impl ExcalidrawView {
             "0" => self.zoom_to(1., cx),
             "1" if k.modifiers.shift => self.fit(cx),
             "!" | "f" => self.fit(cx),
+            "\\" => self.toggle_full(cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -944,7 +978,7 @@ impl ExcalidrawView {
         canvas(
             move |bounds, window, cx| {
                 let mut c = state.borrow_mut();
-                c.bounds = bounds;
+                c.resize(bounds);
                 c.scale_factor = window.scale_factor();
                 if c.fit_pending && c.drawing.is_some() {
                     c.fit();
@@ -1146,9 +1180,26 @@ impl ExcalidrawView {
         };
         let top = has_drawing.then(|| {
             let reveal = doc.map(|d| d.path.clone()).unwrap_or_default();
+            let full = prefs::get(cx).excalidraw_full;
             bar()
                 .top(px(10.))
                 .right(px(12.))
+                .child(
+                    action(
+                        "ex-full",
+                        if full {
+                            IconName::Minimize2
+                        } else {
+                            IconName::Maximize2
+                        },
+                        if full {
+                            "Exit full width"
+                        } else {
+                            "Full width"
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_full(cx))),
+                )
                 .child(
                     action("ex-theme", IconName::SunMoon, "Theme").on_click(cx.listener(
                         |this, e: &ClickEvent, window, cx| this.open_theme_menu(e, window, cx),
@@ -1258,7 +1309,9 @@ impl Render for ExcalidrawView {
                 .size_full()
                 .gap_2()
                 .items_stretch()
-                .child(self.render_list(&theme, cx))
+                .when(!p.excalidraw_full, |d| {
+                    d.child(self.render_list(&theme, cx))
+                })
                 .child(self.render_viewer(&theme, cx))
                 .into_any_element()
         };
@@ -1437,6 +1490,23 @@ mod tests {
         assert_eq!((v.x, v.y, v.w, v.h, v.scale), (10., 20., 200., 150., 4.));
         c.bounds.size.width = px(0.);
         assert!(c.view().is_none());
+    }
+
+    #[test]
+    fn resizing_keeps_the_center_put() {
+        let mut c = Canvas {
+            bounds: Bounds::new(point(px(0.), px(0.)), size(px(400.), px(300.))),
+            camera: Camera {
+                x: 0.,
+                y: 0.,
+                zoom: 2.,
+            },
+            ..Canvas::default()
+        };
+        // Center at scene (100, 75); the canvas widens by 200 px.
+        c.resize(Bounds::new(point(px(0.), px(0.)), size(px(600.), px(300.))));
+        assert_eq!((c.camera.x, c.camera.y), (-50., 0.));
+        assert_eq!(c.camera.x + 300. / 2., 100.);
     }
 
     #[test]

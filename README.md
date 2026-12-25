@@ -75,7 +75,7 @@ It is written in Rust on [GPUI](https://gpui.rs/) (the UI framework behind the Z
 - Secrets & config vault and keychain references for API tokens
 
 **Labs**
-- A catalog of small standalone tools, each opening over the whole area: **Diagram** (a live Mermaid viewer with themes, download and full view; editor, split or preview, drag the divider) **Excalidraw** (an explorer for `.excalidraw` files: add folders, view drawings natively with pan and zoom, light or dark, live reload on save, download as SVG or PNG) and **Scratch** (a plain-text pad), each remembered per workspace; reachable from search and `buffer://labs/<tool>` links
+- A catalog of small standalone tools, each opening over the whole area: **Diagram** (a live Mermaid viewer with themes, download and full view; editor, split or preview, drag the divider) **Excalidraw** (an explorer for `.excalidraw` files: add folders, view drawings natively in Excalidraw's own fonts with pan and zoom, full width, light or dark, live reload on save, download as SVG or PNG) and **Scratch** (a plain-text pad), each remembered per workspace; reachable from search and `buffer://labs/<tool>` links
 
 **Focus**
 - Pomodoro timer with breaks, chime and a session log; start it from anywhere with ⌘⇧F

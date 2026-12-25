@@ -34,9 +34,23 @@ pub use svg::Rect;
 /// Biggest bitmap one render makes, per side (device pixels).
 pub const MAX_RENDER_SIDE: u32 = 8192;
 
-/// System fonts, loaded once (a fraction of a second), on the first drawing.
+/// Excalidraw's own fonts, bundled (open licences: `assets/fonts/excalidraw/README.md`), so text
+/// has the shapes and widths it had in Excalidraw.
+const BUNDLED_FONTS: [&[u8]; 6] = [
+    include_bytes!("../../assets/fonts/excalidraw/Excalifont.ttf"),
+    include_bytes!("../../assets/fonts/excalidraw/Virgil.ttf"),
+    include_bytes!("../../assets/fonts/excalidraw/ComicShanns.ttf"),
+    include_bytes!("../../assets/fonts/excalidraw/Cascadia.ttf"),
+    include_bytes!("../../assets/fonts/excalidraw/Nunito.ttf"),
+    include_bytes!("../../assets/fonts/excalidraw/Lilita.ttf"),
+];
+
+/// Bundled and system fonts, loaded once (a fraction of a second), on the first drawing.
 static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut db = usvg::fontdb::Database::new();
+    for font in BUNDLED_FONTS {
+        db.load_font_data(font.to_vec());
+    }
     db.load_system_fonts();
     if cfg!(target_os = "macos") {
         db.set_sans_serif_family("Helvetica");
@@ -327,5 +341,23 @@ mod tests {
         assert!(parse(b"not json").is_err());
         assert!(is_drawing(Path::new("a/b.Excalidraw")));
         assert!(!is_drawing(Path::new("a/b.excalidraw.png")));
+    }
+
+    #[test]
+    fn excalidraw_fonts_are_bundled() {
+        let families: Vec<String> = FONTS
+            .faces()
+            .flat_map(|f| f.families.iter().map(|(name, _)| name.clone()))
+            .collect();
+        for name in [
+            "Excalifont",
+            "Virgil",
+            "Comic Shanns",
+            "Cascadia Code",
+            "Nunito",
+            "Lilita One",
+        ] {
+            assert!(families.iter().any(|f| f == name), "{name} missing");
+        }
     }
 }

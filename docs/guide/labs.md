@@ -22,7 +22,7 @@ The diagram is shown at its natural size, centred when smaller than the pane and
 
 ## Excalidraw
 
-An explorer for [Excalidraw](https://excalidraw.com) drawings saved as `.excalidraw` files: the list of drawings on the left, the selected one drawn on the right. Drawings are drawn by Buffer itself (no browser): the hand-drawn strokes, fills, arrows, text, images and frames look as in Excalidraw. Text uses Excalidraw's fonts (Excalifont, Virgil, Nunito, …) when they are installed, otherwise a system font of the same kind.
+An explorer for [Excalidraw](https://excalidraw.com) drawings saved as `.excalidraw` files: the list of drawings on the left, the selected one drawn on the right. Drawings are drawn by Buffer itself (no browser): the hand-drawn strokes, fills, arrows, text, images and frames look as in Excalidraw. Text uses Excalidraw's own fonts (Excalifont, Virgil, Comic Shanns, Cascadia, Nunito, Lilita One), which come with Buffer, so it has the same shapes and line breaks; an arrow's line breaks around its label, as in Excalidraw.
 
 **Add** (top right) picks folders or single drawings; you can also drop them onto the tool. A folder lists every `.excalidraw` file in it and in its subfolders (four levels deep; hidden folders and `node_modules` are skipped), newest first. With nothing added yet, **Use Downloads** adds your Downloads folder. Hover a folder for **Show in Finder** and **Remove from list** (the files are never touched). Type in **Filter drawings** to narrow the list.
 
@@ -34,12 +34,14 @@ The open drawing is redrawn when its file is saved again (e.g. from excalidraw.c
 | Zoom | Pinch, or ⌘-scroll, at the pointer; `+` / `-`; the **−** / **+** buttons |
 | Fit the drawing | Double-click, `F` or ⇧1, or **Fit** |
 | 100 % | `0`, or click the zoom percentage |
-| Previous / next drawing | ↑ / ↓ |
+| Previous / next drawing | ↑ / ↓ (also in full width) |
+| Full width | `\`, or **Full width** on hover: hides the drawing list and the sidebar; again to bring back what it hid |
 
 A drawing opens fitted to the view (never above 100 %). Hover the drawing for:
 
 | Action | Does |
 |---|---|
+| **Full width** | Hides the drawing list and the sidebar (**Exit full width** brings them back) |
 | **Theme** | **Match app** (default), **Light**, or **Dark** (Excalidraw's dark mode) |
 | **Download** | Saves the drawing as SVG, PNG, JPG or WebP |
 | **Show in Finder** | Reveals the file |

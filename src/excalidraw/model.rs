@@ -169,6 +169,8 @@ pub struct Element {
     #[serde(deserialize_with = "or_default")]
     pub vertical_align: VerticalAlign,
     pub line_height: Option<f64>,
+    /// The shape or arrow this text labels.
+    pub container_id: Option<String>,
     // Images.
     pub file_id: Option<String>,
     pub scale: Option<[f64; 2]>,
@@ -210,6 +212,7 @@ impl Default for Element {
             text_align: TextAlign::Left,
             vertical_align: VerticalAlign::Top,
             line_height: None,
+            container_id: None,
             file_id: None,
             scale: None,
             crop: None,
